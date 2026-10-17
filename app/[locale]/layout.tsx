@@ -1,4 +1,5 @@
 import { NextIntlClientProvider } from 'next-intl';
+import { setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { routing } from '@/i18n/routing';
 import { StoreProvider } from '@/components/store-provider';
@@ -7,8 +8,7 @@ import { SiteFooter } from '@/components/site-footer';
 import { WhatsAppFloat } from '@/components/whatsapp-float';
 import { CartDrawer } from '@/components/cart-drawer';
 import { Toaster } from '@/components/ui/sonner';
-import frMessages from '@/messages/fr.json';
-import arMessages from '@/messages/ar.json';
+import { fontCairo } from '@/app/fonts';
 
 type Props = {
   children: React.ReactNode;
@@ -26,14 +26,19 @@ export default async function LocaleLayout({ children, params }: Props) {
     notFound();
   }
 
-  const messages = locale === 'ar' ? arMessages : frMessages;
+  setRequestLocale(locale);
+
+  const messages = (await import(`@/messages/${locale}.json`)).default;
   const isRtl = locale === 'ar';
 
   return (
-    <html lang={locale} dir={isRtl ? 'rtl' : 'ltr'} suppressHydrationWarning>
-      <body
-        className={isRtl ? 'font-cairo antialiased' : 'font-sans antialiased'}
-      >
+    <html
+      lang={locale}
+      dir={isRtl ? 'rtl' : 'ltr'}
+      suppressHydrationWarning
+      className={fontCairo.variable}
+    >
+      <body className={`${isRtl ? 'font-cairo' : 'font-sans'} antialiased`}>
         <NextIntlClientProvider messages={messages} locale={locale}>
           <StoreProvider>
             <div className="relative flex min-h-screen flex-col">
