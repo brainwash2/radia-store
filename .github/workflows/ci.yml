@@ -13,13 +13,11 @@ jobs:
     name: Typecheck, lint, test, build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: npm
-
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
@@ -27,24 +25,28 @@ jobs:
       - run: npm run build
 
   audit:
-    name: npm audit (fail on high)
+    name: npm audit (production deps)
     runs-on: ubuntu-latest
-    continue-on-error: true 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # Expected red on the untouched Bolt stack; becomes green at Step 1.
+      # BLOCKING: production dependencies only.
+      # The 5 known highs are in lint tooling (eslint-config-next -> braces),
+      # not reachable at runtime; --omit=dev excludes them.
+      - run: npm audit --omit=dev --audit-level=high
+      # INFORMATIONAL: full audit (dev + production), does not fail the job.
       - run: npm audit --audit-level=critical
+        continue-on-error: true
 
   gitleaks:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v3
