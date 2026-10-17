@@ -1,0 +1,26 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Link } from '@/i18n/routing';
+import { useSearchParams } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
+import { Check, Copy, MessageCircle, PackageCheck } from 'lucide-react';
+import { formatPrice, generateWhatsAppUrl } from '@/lib/format';
+import { Button } from '@/components/ui/button';
+
+type SavedOrder = { id: string; name: string; phone: string; wilaya: string; commune: string; address: string; items: Array<{ name: string; quantity: number }>; total: number; };
+
+export function ConfirmationPage() {
+  const t = useTranslations('Confirmation');
+  const locale = useLocale();
+  const params = useSearchParams();
+  const [order, setOrder] = useState<SavedOrder | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { const raw = localStorage.getItem('radiastore-order'); if (raw) setOrder(JSON.parse(raw) as SavedOrder); }, []);
+  const orderId = order?.id || params.get('id') || 'RS-PENDING';
+  const itemText = order?.items.map((item) => `${item.name} x${item.quantity}`).join(', ') || '';
+  const message = `Hello RadiaStore, je confirme ma commande Ref: #${orderId} (${itemText}) total ${order?.total || 0} DA.`;
+  const whatsapp = generateWhatsAppUrl('213555000000', message);
+  const copy = async () => { await navigator.clipboard.writeText(orderId); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  return <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20"><div className="text-center"><div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#e0f3e5] text-[#278044]"><Check className="h-10 w-10" /></div><h1 className="mt-6 font-serif text-4xl">{t('title')}</h1><p className="mt-3 text-muted-foreground">{t('subtitle')}</p><div className="mx-auto mt-6 inline-flex items-center gap-3 rounded-md bg-secondary px-4 py-3"><span className="text-sm text-muted-foreground">{t('orderId')}</span><strong>{orderId}</strong><button type="button" onClick={copy} aria-label={t('copyOrder')}><Copy className="h-4 w-4 text-primary" /></button>{copied && <span className="text-xs text-primary">{t('copied')}</span>}</div></div><div className="mt-10 grid gap-5 md:grid-cols-2"><section className="rounded-md bg-card p-6 shadow-sm"><h2 className="flex items-center gap-2 font-serif text-xl"><PackageCheck className="h-5 w-5 text-primary" />{t('orderSummary')}</h2><div className="mt-5 space-y-3 text-sm">{order?.items.map((item, index) => <div key={`${item.name}-${index}`} className="flex justify-between"><span className="text-muted-foreground">{item.name} × {item.quantity}</span></div>)}<div className="border-t border-border pt-3"><div className="flex justify-between font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(order?.total || 0)}</span></div></div></div></section><section className="rounded-md bg-card p-6 shadow-sm"><h2 className="font-serif text-xl">{t('customerInfo')}</h2><div className="mt-5 space-y-2 text-sm"><p className="font-medium">{order?.name}</p><p className="text-muted-foreground">{order?.phone}</p><p className="text-muted-foreground">{order?.address}, {order?.commune}</p><p className="mt-4 flex items-center gap-2 text-primary"><Check className="h-4 w-4" />{t('paymentMethod')}</p></div></section></div><div className="mt-8 rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-6 text-center"><MessageCircle className="mx-auto h-8 w-8 text-[#1ca853]" /><h2 className="mt-3 font-serif text-xl">{t('whatsappConfirm')}</h2><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{t('whatsappDesc')}</p><a href={whatsapp} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center rounded-md bg-[#25D366] px-6 text-sm font-semibold text-white"><MessageCircle className="me-2 h-4 w-4" />{t('whatsappConfirm')}</a></div><p className="mt-6 text-center text-sm text-muted-foreground">{t('estimatedDelivery')}</p><div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button><Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button></div></div>;
+}

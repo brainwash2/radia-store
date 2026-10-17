@@ -1,0 +1,112 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* RadiaStore Design Tokens - single source of truth */
+    --background: 42 22% 97%;
+    --foreground: 0 0% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 12%;
+    --primary: 12 56% 49%;
+    --primary-foreground: 40 30% 97%;
+    --secondary: 33 14% 89%;
+    --secondary-foreground: 0 0% 12%;
+    --muted: 33 9% 52%;
+    --muted-foreground: 30 8% 45%;
+    --accent: 12 56% 49%;
+    --accent-foreground: 40 30% 97%;
+    --destructive: 0 70% 50%;
+    --destructive-foreground: 40 30% 97%;
+    --border: 33 14% 88%;
+    --input: 33 14% 88%;
+    --ring: 12 56% 49%;
+    --chart-1: 12 76% 61%;
+    --chart-2: 173 58% 39%;
+    --chart-3: 197 37% 24%;
+    --chart-4: 43 74% 66%;
+    --chart-5: 27 87% 67%;
+    --radius: 0.5rem;
+
+    /* Brand-specific tokens */
+    --warm-white: #faf7f2;
+    --charcoal: #1f1f1f;
+    --terracotta: #c2553a;
+    --muted-stone: #8a8178;
+  }
+
+  .dark {
+    --background: 0 0% 7%;
+    --foreground: 42 22% 92%;
+    --card: 0 0% 10%;
+    --card-foreground: 42 22% 92%;
+    --popover: 0 0% 10%;
+    --popover-foreground: 42 22% 92%;
+    --primary: 12 56% 55%;
+    --primary-foreground: 40 30% 7%;
+    --secondary: 0 0% 15%;
+    --secondary-foreground: 42 22% 92%;
+    --muted: 0 0% 20%;
+    --muted-foreground: 33 9% 60%;
+    --accent: 12 56% 55%;
+    --accent-foreground: 40 30% 7%;
+    --destructive: 0 62% 40%;
+    --destructive-foreground: 40 30% 97%;
+    --border: 0 0% 18%;
+    --input: 0 0% 18%;
+    --ring: 12 56% 55%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+@layer utilities {
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@layer keyframes {
+  @keyframes fade-in-up {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+}
+
+.animate-fade-in-up {
+  animation: fade-in-up 0.5s ease-out forwards;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, hsl(var(--secondary)) 25%, hsl(var(--muted)) 50%, hsl(var(--secondary)) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
