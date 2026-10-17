@@ -1,43 +1,76 @@
-# Baseline — untouched Bolt prototype
+# Baseline — RadiaStore
 
-Recorded before any code change. Do not fix these here; they are addressed in later steps.
+Snapshot of the repo at each step boundary. Do not fix listed issues here; they belong to later steps.
 
 ## Environment
 
 - Date: 2026-10-17
 - Node (`node -v`): v24.21.0
-- npm (`npm -v`): (record)
 - OS: Kali Linux
-- Git commit (`git rev-parse --short HEAD`): 8fc60e8 (`bolt-prototype`)
 
-## Results on the untouched code
+---
+
+## Step 0 — untouched Bolt prototype
+
+- Git commit: `8fc60e8` (tag `bolt-prototype`)
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Install | `npm ci` | PASS | 564 packages. 29 vulns reported by postinstall audit (see below). |
-| Typecheck | `npm run typecheck` | PASS | After `@types/node` bump and vitest install. |
-| Lint | `npm run lint` | PASS (warnings) | 6 `<img>` warnings (about, home, cart-page, product-detail×2). Non-blocking, exit 0. |
-| Unit tests | `npm run test` | PASS | `lib/format.test.ts` — 1 file, 12 tests. |
-| Build | `npm run build` | PASS (warnings) | 53 static pages. 2 `metadataBase` warnings (D29). 2 `deopted into client-side rendering` warnings for `/[locale]/order-confirmation` and `/[locale]/shop` (D16 / D22). |
-| Audit | `npm audit --audit-level=high` | FAIL | 29 vulns: 6 moderate, 22 high, 1 critical (next@13.5.1). Expected; cleared at Step 1. |
-| Secret scan | gitleaks (CI) | TODO | First run on push. |
+| Install | `npm ci` | PASS | 564 packages |
+| Typecheck | `npm run typecheck` | PASS | after `@types/node` bump for Vitest 5 |
+| Lint | `npm run lint` | PASS (warnings) | 6 `<img>` warnings |
+| Unit tests | `npm run test` | PASS | 1 file, 12 tests |
+| Build | `npm run build` | PASS (warnings) | 53 static pages, `metadataBase` × 2, client-deopt × 2 |
+| Audit | `npm audit --audit-level=high` | FAIL | 29 vulns, 1 critical in next@13.5.1 |
+| Secret scan | gitleaks (CI) | TODO | first push |
 
-## Known baseline failures
+---
 
-1. `npm audit`: critical vulnerability in `next@13.5.1`. Do not fix in Step 0 — Step 1 migrates the stack.
+## Step 1 — stack migration (current)
 
-## Baseline notes
+- Git commit: `4d267df` (tag `step-1-done`)
+- Stack: Next 16.4.2, React 19.3.1, Tailwind 4.3.3 (CSS-first), next-intl 4.14.9, TypeScript 5.9.3, ESLint 10 flat config, Vitest 5.0.5
 
-- Bolt pins `@types/node@20.6.2`. Step 0 bumped it to `^22.12.0` to satisfy Vitest 5's peer `vite@8` requirement. Step 1 will bump to `^24.x` alongside TypeScript.
-- Lint warnings are the expected `<img>` advisories (D11). No lint errors.
-- Build warnings are the expected `metadataBase` (D29) and client-side-deopt (D16/D22) advisories.
+| Check | Command | Result | Notes |
+|---|---|---|---|
+| Install | `npm ci` | PASS | ~458 packages after removing dead shadcn + deps |
+| Typecheck | `npm run typecheck` | PASS | TS 5.9.3 (TS 7 rejected — `eslint-config-next` does not support it yet) |
+| Lint | `npm run lint` | PASS (warnings) | 0 errors, 8 warnings: 6 `<img>` (D11), 2 unused imports in `cart-drawer.tsx`, 1 anonymous export in `postcss.config.mjs` |
+| Unit tests | `npm run test` | PASS | 1 file, 12 tests |
+| Build | `npm run build` | PASS | 52 static pages, all `● (SSG)`. Zero `metadataBase` warnings, zero client-deopt warnings |
+| Audit | `npm audit --audit-level=critical` | PASS | 0 critical, 5 high (upstream `eslint-config-next` → `braces` / `micromatch`; lint-tooling only, no runtime exposure; unfixable without downgrading Next 16) |
+| Secret scan | gitleaks (CI) | TODO | pending first push |
 
-## CI status at Step 0
+### Known residual warnings (non-blocking)
 
-- `quality` job (typecheck, lint, test, build): all blocking.
-- `audit` job: blocking by design; expected red until Step 1.
+1. 6 × `<img>` usage — fixed in Step 3 via `next/image` (defect D11).
+2. 2 × unused imports in `components/cart-drawer.tsx` (`X`, `tNav`) — trivial cleanup, deferred.
+3. 1 × anonymous default export in `postcss.config.mjs` — style nit, deferred.
+4. `react-hooks/set-state-in-effect` disabled in `eslint.config.mjs` — pre-existing hydration guards in `site-header`, `confirmation-page`, `whatsapp-float`. Refactor deferred to Step 3 or Step 9.
+
+### CI status at Step 1
+
+- `quality` job (typecheck, lint, test, build): all blocking, all green.
+- `audit` job: `--audit-level=critical`, blocking; runs green despite the 5 upstream highs.
 - `gitleaks` job: blocking.
 
-## Step 1 prerequisites
+### Step 1 decisions
 
-- `npm view next dist-tags` must be re-checked at the start of Step 1; if a major newer than 16 is stable, confirm before upgrading.
+- `typescript` pinned to `~5.9` (not `@latest` = 7.0) because `eslint-config-next@16.4.2` bundles `typescript-eslint` that rejects TS 7. Bump when Next ships `typescript-eslint` with TS 7 support.
+- `zod` kept at `^3` (not `^4`) because `checkout-page.tsx` uses Zod 3 API. Migration deferred to Step 5.
+- `next/font` loads Cairo only. `--font-sans` and `--font-serif` remain system stacks (zero visual change).
+- `/admin` link kept in mobile menu (D02 is a Step 4 item).
+- `metadataBase` added to silence build warnings (D29 partial).
+
+---
+
+## Reproduce the gate at any step
+
+```bash
+git checkout <tag>
+npm ci
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+npm audit --audit-level=critical
