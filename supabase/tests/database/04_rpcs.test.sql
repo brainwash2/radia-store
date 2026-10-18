@@ -1,0 +1,10 @@
+begin;
+select plan(5);
+select is(public.get_shipping_fee(16,'home'), 400, 'shipping base home');
+select is(public.get_shipping_fee(3,'home'), 700, 'shipping high plateau home');
+select is(public.get_shipping_fee(1,'home'), 1000, 'shipping south home');
+select throws_ok('select public.get_shipping_fee(999,''home'')', 'P0002', 'unknown_wilaya', 'unknown wilaya fails closed');
+set local role service_role;
+select lives_ok('select public.decrement_stock_atomic((select id from public.product_variants limit 1), 1)', 'service_role can decrement stock');
+select * from finish();
+rollback;

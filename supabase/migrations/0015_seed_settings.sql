@@ -1,0 +1,1 @@
+insert into public.settings (key, value, is_public) values ('store_name', 'RadiaStore', true),('whatsapp_number', '213555000000', true),('contact_email', 'contact@radiastore.dz', true) on conflict (key) do nothing;

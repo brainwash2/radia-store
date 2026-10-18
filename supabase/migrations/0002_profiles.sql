@@ -1,0 +1,10 @@
+create table if not exists public.profiles ( id uuid primary key references auth.users(id) on delete cascade, email text, full_name text not null default '', role text not null default 'customer' check (role in ('customer','admin')), created_at timestamptz not null default now(), updated_at timestamptz not null default now() );
+drop trigger if exists profiles_set_updated_at on public.profiles;
+create trigger profiles_set_updated_at before update on public.profiles for each row execute function public.set_updated_at();
+create or replace function public.is_admin() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce((select role = 'admin' from public.profiles where id = auth.uid()), false); $$;
+revoke all on function public.is_admin() from public, anon, authenticated;
+grant execute on function public.is_admin() to anon, authenticated, service_role;
+create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path = '' as $$ begin insert into public.profiles (id, email, full_name, role) values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', ''), 'customer') on conflict (id) do nothing; return new; end; $$;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();

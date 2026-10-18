@@ -1,0 +1,300 @@
+=== MIGRATIONS ===
+
+--- supabase/migrations/0001_extensions_enums_utils.sql ---
+do $$ begin create type public.order_status as enum ('new','confirmed','shipped','delivered','returned','cancelled'); exception when duplicate_object then null; end $$;
+do $$ begin create type public.payment_status as enum ('pending','paid','failed','refunded'); exception when duplicate_object then null; end $$;
+do $$ begin create type public.delivery_type as enum ('home','desk'); exception when duplicate_object then null; end $$;
+create or replace function public.set_updated_at() returns trigger language plpgsql security definer set search_path = '' as $$ begin new.updated_at = now(); return new; end; $$;
+revoke all on function public.set_updated_at() from public, anon, authenticated;
+
+--- supabase/migrations/0002_profiles.sql ---
+create table if not exists public.profiles ( id uuid primary key references auth.users(id) on delete cascade, email text, full_name text not null default '', role text not null default 'customer' check (role in ('customer','admin')), created_at timestamptz not null default now(), updated_at timestamptz not null default now() );
+drop trigger if exists profiles_set_updated_at on public.profiles;
+create trigger profiles_set_updated_at before update on public.profiles for each row execute function public.set_updated_at();
+create or replace function public.is_admin() returns boolean language sql stable security definer set search_path = '' as $$ select coalesce((select role = 'admin' from public.profiles where id = auth.uid()), false); $$;
+revoke all on function public.is_admin() from public, anon, authenticated;
+grant execute on function public.is_admin() to anon, authenticated, service_role;
+create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path = '' as $$ begin insert into public.profiles (id, email, full_name, role) values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', ''), 'customer') on conflict (id) do nothing; return new; end; $$;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
+
+--- supabase/migrations/0003_geo.sql ---
+create table if not exists public.wilayas ( code int primary key, slug text unique not null, name_fr text not null, name_ar text not null, is_active boolean not null default true, is_provisional boolean not null default false, created_at timestamptz not null default now() );
+create table if not exists public.shipping_rates ( wilaya_code int primary key references public.wilayas(code) on update cascade on delete restrict, home_fee int not null check (home_fee > 0), desk_fee int not null check (desk_fee > 0), updated_at timestamptz not null default now() );
+drop trigger if exists shipping_rates_set_updated_at on public.shipping_rates;
+create trigger shipping_rates_set_updated_at before update on public.shipping_rates for each row execute function public.set_updated_at();
+create or replace function public.get_shipping_fee(p_wilaya_code int, p_delivery_type public.delivery_type) returns int language plpgsql stable security definer set search_path = '' as $$ declare v_is_active boolean; v_fee int; begin if p_wilaya_code is null or p_delivery_type is null then raise exception 'unknown_wilaya' using errcode = 'P0002', hint = 'null input'; end if; select w.is_active, case when p_delivery_type = 'home'::public.delivery_type then s.home_fee else s.desk_fee end into v_is_active, v_fee from public.wilayas w left join public.shipping_rates s on s.wilaya_code = w.code where w.code = p_wilaya_code; if not found then raise exception 'unknown_wilaya' using errcode = 'P0002'; end if; if not v_is_active then raise exception 'inactive_wilaya' using errcode = 'P0002'; end if; if v_fee is null then raise exception 'missing_shipping_rate' using errcode = 'P0002'; end if; return v_fee; end; $$;
+revoke all on function public.get_shipping_fee(int, public.delivery_type) from public;
+grant execute on function public.get_shipping_fee(int, public.delivery_type) to anon, authenticated, service_role;
+
+--- supabase/migrations/0004_catalog.sql ---
+create table if not exists public.categories ( id uuid primary key default gen_random_uuid(), slug text unique not null, name_fr text not null, name_ar text not null, sort_order int not null default 0, is_active boolean not null default true, created_at timestamptz not null default now(), updated_at timestamptz not null default now() );
+drop trigger if exists categories_set_updated_at on public.categories;
+create trigger categories_set_updated_at before update on public.categories for each row execute function public.set_updated_at();
+create table if not exists public.products ( id uuid primary key default gen_random_uuid(), slug text unique not null, name_fr text not null, name_ar text not null, description_fr text not null, description_ar text not null, price int not null check (price >= 0), sale_price int check (sale_price is null or (sale_price >= 0 and sale_price <= price)), category_id uuid not null references public.categories(id) on delete restrict, is_new boolean not null default false, is_best_seller boolean not null default false, is_active boolean not null default true, created_at timestamptz not null default now(), updated_at timestamptz not null default now() );
+create index if not exists products_category_idx on public.products(category_id);
+create index if not exists products_active_idx on public.products(is_active);
+drop trigger if exists products_set_updated_at on public.products;
+create trigger products_set_updated_at before update on public.products for each row execute function public.set_updated_at();
+create table if not exists public.product_variants ( id uuid primary key default gen_random_uuid(), product_id uuid not null references public.products(id) on delete cascade, size text not null, color_name_fr text not null, color_name_ar text not null, color_hex text not null, sku text unique not null, stock int not null default 0 check (stock >= 0), created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique (product_id, size, color_hex) );
+create index if not exists product_variants_product_idx on public.product_variants(product_id);
+drop trigger if exists product_variants_set_updated_at on public.product_variants;
+create trigger product_variants_set_updated_at before update on public.product_variants for each row execute function public.set_updated_at();
+create table if not exists public.product_images ( id uuid primary key default gen_random_uuid(), product_id uuid not null references public.products(id) on delete cascade, path text not null, sort_order int not null default 0, alt_fr text, alt_ar text, created_at timestamptz not null default now() );
+create unique index if not exists product_images_product_sort_idx on public.product_images(product_id, sort_order);
+create index if not exists product_images_product_idx on public.product_images(product_id);
+create or replace view public.active_products_summary with (security_invoker = true) as select p.id, p.slug, p.name_fr, p.name_ar, p.description_fr, p.description_ar, p.price, p.sale_price, p.is_new, p.is_best_seller, c.slug as category_slug, c.name_fr as category_name_fr, c.name_ar as category_name_ar from public.products p join public.categories c on c.id = p.category_id where p.is_active and c.is_active;
+revoke all on public.active_products_summary from public;
+grant select on public.active_products_summary to anon, authenticated, service_role;
+
+--- supabase/migrations/0005_orders.sql ---
+create table if not exists public.orders ( id uuid primary key default gen_random_uuid(), public_id text unique not null, customer_id uuid references auth.users(id) on delete set null, customer_name text not null, phone text not null, wilaya_code int not null references public.wilayas(code) on delete restrict, commune text not null, address text not null, delivery_type public.delivery_type not null, note text, subtotal int not null check (subtotal >= 0), shipping int not null check (shipping >= 0), total int not null check (total = subtotal + shipping), status public.order_status not null default 'new', created_at timestamptz not null default now(), updated_at timestamptz not null default now() );
+create index if not exists orders_customer_idx on public.orders(customer_id);
+create index if not exists orders_status_created_idx on public.orders(status, created_at desc);
+drop trigger if exists orders_set_updated_at on public.orders;
+create trigger orders_set_updated_at before update on public.orders for each row execute function public.set_updated_at();
+create table if not exists public.order_items ( id uuid primary key default gen_random_uuid(), order_id uuid not null references public.orders(id) on delete cascade, product_id uuid not null references public.products(id) on delete restrict, variant_id uuid not null references public.product_variants(id) on delete restrict, product_name_fr text not null, product_name_ar text not null, size text not null, color_name_fr text not null, color_name_ar text not null, unit_price int not null check (unit_price >= 0), quantity int not null check (quantity > 0), line_total int not null check (line_total = unit_price * quantity), created_at timestamptz not null default now() );
+create index if not exists order_items_order_idx on public.order_items(order_id);
+create table if not exists public.payments ( id uuid primary key default gen_random_uuid(), order_id uuid not null references public.orders(id) on delete cascade, method text not null default 'cod' check (method in ('cod','chargily')), status public.payment_status not null default 'pending', amount int not null check (amount >= 0), external_ref text, proof_path text, created_at timestamptz not null default now(), updated_at timestamptz not null default now() );
+create index if not exists payments_order_idx on public.payments(order_id);
+drop trigger if exists payments_set_updated_at on public.payments;
+create trigger payments_set_updated_at before update on public.payments for each row execute function public.set_updated_at();
+create or replace function public.decrement_stock_atomic(p_variant_id uuid, p_quantity int) returns int language plpgsql security definer set search_path = '' as $$ declare v_new_stock int; begin if p_quantity is null or p_quantity <= 0 then raise exception 'invalid_quantity' using errcode = 'P0001'; end if; update public.product_variants set stock = stock - p_quantity where id = p_variant_id and stock >= p_quantity returning stock into v_new_stock; if v_new_stock is null then raise exception 'insufficient_stock' using errcode = 'P0001'; end if; return v_new_stock; end; $$;
+revoke all on function public.decrement_stock_atomic(uuid, int) from public, anon, authenticated;
+grant execute on function public.decrement_stock_atomic(uuid, int) to service_role;
+
+--- supabase/migrations/0006_support.sql ---
+create table if not exists public.contact_messages ( id uuid primary key default gen_random_uuid(), name text not null check (length(name) between 1 and 200), email text not null check (length(email) between 3 and 200 and email ~ '^[^@]+@[^@]+\.[^@]+$'), message text not null check (length(message) between 1 and 5000), created_at timestamptz not null default now() );
+create index if not exists contact_messages_created_idx on public.contact_messages(created_at desc);
+create table if not exists public.settings ( key text primary key, value text not null, is_public boolean not null default false, updated_at timestamptz not null default now() );
+drop trigger if exists settings_set_updated_at on public.settings;
+create trigger settings_set_updated_at before update on public.settings for each row execute function public.set_updated_at();
+
+--- supabase/migrations/0007_grants.sql ---
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+revoke all on all functions in schema public from anon, authenticated;
+grant usage on schema public to anon, authenticated;
+grant select on public.wilayas to anon, authenticated;
+grant select on public.categories to anon, authenticated;
+grant select on public.products to anon, authenticated;
+grant select on public.product_variants to anon, authenticated;
+grant select on public.product_images to anon, authenticated;
+grant select on public.settings to anon, authenticated;
+grant insert on public.contact_messages to anon, authenticated;
+grant select on public.orders to authenticated;
+grant select on public.order_items to authenticated;
+grant select on public.payments to authenticated;
+grant select on public.profiles to authenticated;
+grant update (full_name) on public.profiles to authenticated;
+
+--- supabase/migrations/0008_rls.sql ---
+alter table public.profiles enable row level security;
+alter table public.wilayas enable row level security;
+alter table public.shipping_rates enable row level security;
+alter table public.categories enable row level security;
+alter table public.products enable row level security;
+alter table public.product_variants enable row level security;
+alter table public.product_images enable row level security;
+alter table public.orders enable row level security;
+alter table public.order_items enable row level security;
+alter table public.payments enable row level security;
+alter table public.contact_messages enable row level security;
+alter table public.settings enable row level security;
+create policy profiles_select on public.profiles for select to authenticated using (auth.uid() = id or public.is_admin());
+create policy profiles_update on public.profiles for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
+create policy wilayas_select on public.wilayas for select to anon, authenticated using (is_active);
+create policy shipping_rates_admin_select on public.shipping_rates for select to authenticated using (public.is_admin());
+create policy categories_select on public.categories for select to anon, authenticated using (is_active);
+create policy products_select on public.products for select to anon, authenticated using (is_active);
+create policy product_variants_select on public.product_variants for select to anon, authenticated using (exists (select 1 from public.products p where p.id = product_variants.product_id and p.is_active));
+create policy product_images_select on public.product_images for select to anon, authenticated using (exists (select 1 from public.products p where p.id = product_images.product_id and p.is_active));
+create policy orders_select on public.orders for select to authenticated using (customer_id = auth.uid() or public.is_admin());
+create policy orders_admin_update on public.orders for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy order_items_select on public.order_items for select to authenticated using (exists (select 1 from public.orders o where o.id = order_items.order_id and (o.customer_id = auth.uid() or public.is_admin())));
+create policy payments_select on public.payments for select to authenticated using (exists (select 1 from public.orders o where o.id = payments.order_id and (o.customer_id = auth.uid() or public.is_admin())));
+create policy contact_messages_insert_anon on public.contact_messages for insert to anon, authenticated with check (length(name) between 1 and 200 and length(email) between 3 and 200 and length(message) between 1 and 5000);
+create policy contact_messages_admin_select on public.contact_messages for select to authenticated using (public.is_admin());
+create policy settings_public_select on public.settings for select to anon, authenticated using (is_public);
+create policy settings_admin_all on public.settings for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+--- supabase/migrations/0009_storage.sql ---
+insert into storage.buckets (id, name, public) values ('product-images', 'product-images', true) on conflict (id) do update set public = excluded.public;
+update storage.buckets set file_size_limit = 5242880, allowed_mime_types = array['image/jpeg','image/png','image/webp','image/avif'] where id = 'product-images';
+insert into storage.buckets (id, name, public) values ('payment-proofs', 'payment-proofs', false) on conflict (id) do update set public = excluded.public;
+update storage.buckets set file_size_limit = 5242880, allowed_mime_types = array['image/jpeg','image/png','image/webp','application/pdf'] where id = 'payment-proofs';
+create policy product_images_public_read on storage.objects for select to anon, authenticated using (bucket_id = 'product-images');
+create policy product_images_admin_insert on storage.objects for insert to authenticated with check (bucket_id = 'product-images' and public.is_admin());
+create policy product_images_admin_update on storage.objects for update to authenticated using (bucket_id = 'product-images' and public.is_admin()) with check (bucket_id = 'product-images' and public.is_admin());
+create policy product_images_admin_delete on storage.objects for delete to authenticated using (bucket_id = 'product-images' and public.is_admin());
+create policy payment_proofs_owner_read on storage.objects for select to authenticated using (bucket_id = 'payment-proofs' and (owner = auth.uid() or public.is_admin()));
+create policy payment_proofs_owner_insert on storage.objects for insert to authenticated with check (bucket_id = 'payment-proofs' and owner = auth.uid());
+create policy payment_proofs_admin_all on storage.objects for all to authenticated using (bucket_id = 'payment-proofs' and public.is_admin()) with check (bucket_id = 'payment-proofs' and public.is_admin());
+
+--- supabase/migrations/0010_seed_wilayas.sql ---
+insert into public.wilayas (code, slug, name_fr, name_ar, is_active, is_provisional) values (1,'adrar','Adrar','أدرار',true,false),(2,'chlef','Chlef','الشلف',true,false),(3,'laghouat','Laghouat','الأغواط',true,false),(4,'oum-el-bouaghi','Oum El Bouaghi','أم البواقي',true,false),(5,'batna','Batna','باتنة',true,false),(6,'bejaia','Béjaïa','بجاية',true,false),(7,'biskra','Biskra','بسكرة',true,false),(8,'bechar','Béchar','بشار',true,false),(9,'blida','Blida','البليدة',true,false),(10,'bouira','Bouira','البويرة',true,false),(11,'tamanrasset','Tamanrasset','تمنراست',true,false),(12,'tebessa','Tébessa','تبسة',true,false),(13,'tlemcen','Tlemcen','تلمسان',true,false),(14,'tiaret','Tiaret','تيارت',true,false),(15,'tizi-ouzou','Tizi Ouzou','تيزي وزو',true,false),(16,'alger','Alger','الجزائر',true,false),(17,'djelfa','Djelfa','الجلفة',true,false),(18,'jijel','Jijel','جيجل',true,false),(19,'setif','Sétif','سطيف',true,false),(20,'saida','Saïda','سعيدة',true,false),(21,'skikda','Skikda','سكيكدة',true,false),(22,'sidi-bel-abbes','Sidi Bel Abbès','سيدي بلعباس',true,false),(23,'annaba','Annaba','عنابة',true,false),(24,'guelma','Guelma','قالمة',true,false),(25,'constantine','Constantine','قسنطينة',true,false),(26,'medea','Médéa','المدية',true,false),(27,'mostaganem','Mostaganem','مستغانم',true,false),(28,'m-sila','M''Sila','المسيلة',true,false),(29,'mascara','Mascara','معسكر',true,false),(30,'ouargla','Ouargla','ورقلة',true,false),(31,'oran','Oran','وهران',true,false),(32,'el-bayadh','El Bayadh','البيض',true,false),(33,'illizi','Illizi','إليزي',true,false),(34,'bordj-bou-arreridj','Bordj Bou Arréridj','برج بوعريريج',true,false),(35,'boumerdes','Boumerdès','بومرداس',true,false),(36,'el-tarf','El Tarf','الطارف',true,false),(37,'tindouf','Tindouf','تندوف',true,false),(38,'tissemsilt','Tissemsilt','تيسمسيلت',true,false),(39,'el-oued','El Oued','الوادي',true,false),(40,'khenchela','Khenchela','خنشلة',true,false),(41,'souk-ahras','Souk Ahras','سوق أهراس',true,false),(42,'tipaza','Tipaza','تيبازة',true,false),(43,'mila','Mila','ميلة',true,false),(44,'ain-defla','Aïn Defla','عين الدفلى',true,false),(45,'naama','Naâma','النعامة',true,false),(46,'ain-temouchent','Aïn Témouchent','عين تموشنت',true,false),(47,'ghardaia','Ghardaïa','غرداية',true,false),(48,'relizane','Relizane','غليزان',true,false),(49,'el-m-ghair','El M''Ghair','المغير',true,false),(50,'el-menia','El Menia','المنيعة',true,false),(51,'ouled-djellal','Ouled Djellal','أولاد جلال',true,false),(52,'bordj-badji-mokhtar','Bordj Badji Mokhtar','برج باجي مختار',true,false),(53,'beni-abbes','Béni Abbès','بني عباس',true,false),(54,'timimoun','Timimoun','تيميمون',true,false),(55,'touggourt','Touggourt','تقرت',true,false),(56,'djanet','Djanet','جانت',true,false),(57,'in-salah','In Salah','عين صالح',true,false),(58,'in-guezzam','In Guezzam','عين قزام',true,false),(59,'aflou','Aflou','أفلو',true,true),(60,'barika','Barika','بريكة',true,true),(61,'ksar-chellala','Ksar Chellala','قصر الشلالة',true,true),(62,'messaad','Messaad','مسعد',true,true),(63,'ain-oussara','Aïn Oussara','عين وسارة',true,true),(64,'bou-saada','Bou Saâda','بوسعادة',true,true),(65,'el-abiodh-sidi-cheikh','El Abiodh Sidi Cheikh','الأبيض سيدي الشيخ',true,true),(66,'el-kantara','El Kantara','القنطرة',true,true),(67,'bir-el-ater','Bir El Ater','بئر العاتر',true,true),(68,'ksar-el-boukhari','Ksar El Boukhari','قصر البخاري',true,true),(69,'el-aricha','El Aricha','العريشة',true,true) on conflict (code) do nothing;
+
+--- supabase/migrations/0011_seed_shipping_rates.sql ---
+insert into public.shipping_rates (wilaya_code, home_fee, desk_fee) values (2,400,200),(4,400,200),(6,400,200),(9,400,200),(10,400,200),(13,400,200),(15,400,200),(16,400,200),(18,400,200),(21,400,200),(23,400,200),(24,400,200),(25,400,200),(26,400,200),(27,400,200),(31,400,200),(35,400,200),(36,400,200),(39,400,200),(42,400,200),(43,400,200),(47,400,200),(48,400,200),(3,700,500),(5,700,500),(7,700,500),(12,700,500),(14,700,500),(17,700,500),(19,700,500),(20,700,500),(22,700,500),(28,700,500),(29,700,500),(34,700,500),(38,700,500),(40,700,500),(41,700,500),(44,700,500),(46,700,500),(49,700,500),(51,700,500),(1,1000,800),(8,1000,800),(11,1000,800),(30,1000,800),(32,1000,800),(33,1000,800),(37,1000,800),(45,1000,800),(50,1000,800),(52,1000,800),(53,1000,800),(54,1000,800),(55,1000,800),(56,1000,800),(57,1000,800),(58,1000,800),(59,700,500),(60,700,500),(61,700,500),(62,700,500),(63,700,500),(64,700,500),(65,1000,800),(66,700,500),(67,700,500),(68,400,200),(69,400,200) on conflict (wilaya_code) do nothing;
+
+--- supabase/migrations/0012_seed_categories.sql ---
+insert into public.categories (slug, name_fr, name_ar, sort_order) values ('women','Femme','نساء',1),('men','Homme','رجال',2),('kids','Enfant','أطفال',3),('accessories','Accessoires','إكسسوارات',4) on conflict (slug) do nothing;
+
+--- supabase/migrations/0013_seed_products.sql ---
+insert into public.products (slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller) values ('robe-florale-cream','Robe florale crème','فستان مزهر كريمي','Robe légère et élégante en tissu fluide, parfaite pour les occasions spéciales. Motif floral délicat sur fond crème.','فستان خفيف وأنيق من قماش انسيابي، مثالي للمناسبات الخاصة. نقش زهري رائع على خلفية كريمية.',4800,3800,(select id from public.categories where slug='women'),true,false),('veste-beige-oversize','Veste beige oversize','سترة بيج واسعة','Veste oversize en tissu doux, coupe moderne et confortable. Idéale pour les saisons intermédiaires.','سترة واسعة من قماش ناعم، قصة عصرية ومريحة. مثالية لمواسم الانتقال.',5200,null,(select id from public.categories where slug='women'),false,true),('ensemble-noir-elegant','Ensemble noir élégant','طقم أسود أنيق','Ensemble deux pièces noir, parfait pour une soirée chic. Top et jupe assortis en tissu de qualité.','طقم من قطعتين أسود، مثالي لسهرة أنيقة. بلوزة وتنورة متناسقتين من قماش عالي الجودة.',6500,null,(select id from public.categories where slug='women'),true,true),('tailleur-plaid-chic','Tailleur plaid chic','بدلة كاروه أنيقة','Tailleur en motif plaid, coupe ajustée et style affirmé. Pour une allure professionnelle et tendance.','بدلة بنقش كاروه، قصة مضبوطة وستايل جريء. لإطلالة مهنية وعصرية.',7200,5800,(select id from public.categories where slug='women'),false,false),('turtleneck-noir-classique','Col roulé noir classique','ياقة سوداء كلاسيكية','Col roulé en maille fine, basique intemporel pour toute garde-robe masculine. Confort et élégance.','ياقة مطوية من حياكة رفيعة، قطعة أساسية خالدة لكل خزانة رجل. راحة وأناقة.',3200,null,(select id from public.categories where slug='men'),false,true),('chemise-florale-ete','Chemise florale été','قميص زهري صيفي','Chemise légère à motif floral, parfaite pour l''été. Tissu respirant et coupe décontractée.','قميص خفيف بنقش زهري، مثالي للصيف. قماش مريح وقصة كاجوال.',2800,null,(select id from public.categories where slug='men'),true,false),('veste-automne-noir','Veste automne noir','سترة خريفية سوداء','Veste légère pour l''automne, style urbain et coupe moderne. Idéale pour un look décontracté chic.','سترة خفيفة للخريف، ستايل حضري وقصة عصرية. مثالية لإطلالة كاجوال أنيقة.',4500,null,(select id from public.categories where slug='men'),false,false),('ensemble-teal-modern','Ensemble teal moderne','طقم فيروزي عصري','Ensemble coloré et moderne, parfait pour un look distingué. Veste et pull assortis.','طقم ملون وعصري، مثالي لإطلالة مميزة. سترة وبلوزة متناسقتان.',5800,4600,(select id from public.categories where slug='men'),true,false),('costume-garcon-elegant','Costume garçon élégant','بدلة أولاد أنيقة','Costume classique pour garçon, parfait pour les cérémonies. Coupe ajustée et tissu de qualité.','بدلة كلاسيكية للأولاد، مثالية للمناسبات. قصة مضبوطة وقماش عالي الجودة.',4200,null,(select id from public.categories where slug='kids'),false,true),('ensemble-bebe-denim','Ensemble bébé denim','طقم أطفال دنيم','Ensemble denim pour bébé, confortable et stylé. Parfait pour les sorties en famille.','طقم دنيم للأطفال، مريح وأنيق. مثالي للخروج مع العائلة.',2400,null,(select id from public.categories where slug='kids'),true,false),('robe-fille-florale','Robe fille florale','فستان بنات مزهر','Robe légère et colorée pour fille. Tissu doux et confortable pour tous les jours.','فستان خفيف وملون للبنات. قماش ناعم ومريح لكل يوم.',2200,1700,(select id from public.categories where slug='kids'),false,true),('tracksuit-garcon-sport','Tracksuit garçon sport','بدلة رياضية للأولاد','Ensemble sport confortable pour garçon. Parfait pour le quotidien et les activités en plein air.','طقم رياضي مريح للأولاد. مثالي للاستخدام اليومي والأنشطة الخارجية.',2600,null,(select id from public.categories where slug='kids'),true,false),('sac-a-main-cuir','Sac à main cuir','حقيبة يد جلدية','Sac à main en cuir synthétique de qualité, élégant et fonctionnel. Spacieux avec compartiments multiples.','حقيبة يد من جلد صناعي عالي الجودة، أنيقة وعملية. واسعة بجيوب متعددة.',3600,null,(select id from public.categories where slug='accessories'),false,true),('lunettes-soleil-style','Lunettes de soleil style','نظارات شمسية أنيقة','Lunettes de soleil tendance, protection UV400. Monture légère et durable.','نظارات شمسية عصرية، حماية UV400. إطار خفيف ومتين.',1800,1200,(select id from public.categories where slug='accessories'),true,false),('bijoux-set-elegant','Set de bijoux élégant','طقم مجوهرات أنيق','Set de bijoux : collier et boucles d''oreilles assortis. Placé or, parfait pour offrir.','طقم مجوهرات: قلادة وأقراط متناسقة. مطلية بالذهب، مثالية للإهداء.',2400,null,(select id from public.categories where slug='accessories'),false,true),('ceinture-cuir-premium','Ceinture cuir premium','حزام جلدي فاخر','Ceinture en cuir véritable, boucle élégante. Un accessoire indispensable pour toute tenue.','حزام من جلد طبيعي، إبزيم أنيق. إكسسوار لا غنى عنه لكل إطلالة.',1600,null,(select id from public.categories where slug='accessories'),true,false) on conflict (slug) do nothing;
+insert into public.product_images (product_id, path, sort_order) select p.id, v.path, v.sort_order from (values ('robe-florale-cream','https://images.pexels.com/photos/30471956/pexels-photo-30471956.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('robe-florale-cream','https://images.pexels.com/photos/8070398/pexels-photo-8070398.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('robe-florale-cream','https://images.pexels.com/photos/8762424/pexels-photo-8762424.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('veste-beige-oversize','https://images.pexels.com/photos/27383816/pexels-photo-27383816.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('veste-beige-oversize','https://images.pexels.com/photos/17474229/pexels-photo-17474229.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('veste-beige-oversize','https://images.pexels.com/photos/7206226/pexels-photo-7206226.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('ensemble-noir-elegant','https://images.pexels.com/photos/31674938/pexels-photo-31674938.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('ensemble-noir-elegant','https://images.pexels.com/photos/19927157/pexels-photo-19927157.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('ensemble-noir-elegant','https://images.pexels.com/photos/39873722/pexels-photo-39873722.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('tailleur-plaid-chic','https://images.pexels.com/photos/17459712/pexels-photo-17459712.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('tailleur-plaid-chic','https://images.pexels.com/photos/10873004/pexels-photo-10873004.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('tailleur-plaid-chic','https://images.pexels.com/photos/10205888/pexels-photo-10205888.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('turtleneck-noir-classique','https://images.pexels.com/photos/7828880/pexels-photo-7828880.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('turtleneck-noir-classique','https://images.pexels.com/photos/14558637/pexels-photo-14558637.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('turtleneck-noir-classique','https://images.pexels.com/photos/14558645/pexels-photo-14558645.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('chemise-florale-ete','https://images.pexels.com/photos/2421356/pexels-photo-2421356.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('chemise-florale-ete','https://images.pexels.com/photos/16062780/pexels-photo-16062780.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('chemise-florale-ete','https://images.pexels.com/photos/10004175/pexels-photo-10004175.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('veste-automne-noir','https://images.pexels.com/photos/16625349/pexels-photo-16625349.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('veste-automne-noir','https://images.pexels.com/photos/19225018/pexels-photo-19225018.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('veste-automne-noir','https://images.pexels.com/photos/17960004/pexels-photo-17960004.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('ensemble-teal-modern','https://images.pexels.com/photos/6461703/pexels-photo-6461703.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('ensemble-teal-modern','https://images.pexels.com/photos/10034620/pexels-photo-10034620.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('ensemble-teal-modern','https://images.pexels.com/photos/14811235/pexels-photo-14811235.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('costume-garcon-elegant','https://images.pexels.com/photos/30690923/pexels-photo-30690923.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('costume-garcon-elegant','https://images.pexels.com/photos/11312739/pexels-photo-11312739.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('costume-garcon-elegant','https://images.pexels.com/photos/30690925/pexels-photo-30690925.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('ensemble-bebe-denim','https://images.pexels.com/photos/33018404/pexels-photo-33018404.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('ensemble-bebe-denim','https://images.pexels.com/photos/1651888/pexels-photo-1651888.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('ensemble-bebe-denim','https://images.pexels.com/photos/30690930/pexels-photo-30690930.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('robe-fille-florale','https://images.pexels.com/photos/15359697/pexels-photo-15359697.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('robe-fille-florale','https://images.pexels.com/photos/8084066/pexels-photo-8084066.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('robe-fille-florale','https://images.pexels.com/photos/8084232/pexels-photo-8084232.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('tracksuit-garcon-sport','https://images.pexels.com/photos/19900239/pexels-photo-19900239.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('tracksuit-garcon-sport','https://images.pexels.com/photos/10951814/pexels-photo-10951814.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('tracksuit-garcon-sport','https://images.pexels.com/photos/8083844/pexels-photo-8083844.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('sac-a-main-cuir','https://images.pexels.com/photos/17663259/pexels-photo-17663259.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('sac-a-main-cuir','https://images.pexels.com/photos/8396306/pexels-photo-8396306.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('sac-a-main-cuir','https://images.pexels.com/photos/31996023/pexels-photo-31996023.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('lunettes-soleil-style','https://images.pexels.com/photos/16255152/pexels-photo-16255152.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('lunettes-soleil-style','https://images.pexels.com/photos/16255150/pexels-photo-16255150.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('lunettes-soleil-style','https://images.pexels.com/photos/26588341/pexels-photo-26588341.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('bijoux-set-elegant','https://images.pexels.com/photos/33806932/pexels-photo-33806932.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('bijoux-set-elegant','https://images.pexels.com/photos/13759811/pexels-photo-13759811.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('bijoux-set-elegant','https://images.pexels.com/photos/784371/pexels-photo-784371.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2),('ceinture-cuir-premium','https://images.pexels.com/photos/8989584/pexels-photo-8989584.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',0),('ceinture-cuir-premium','https://images.pexels.com/photos/20590954/pexels-photo-20590954.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',1),('ceinture-cuir-premium','https://images.pexels.com/photos/38549896/pexels-photo-38549896.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',2)) as v(slug, path, sort_order) join public.products p on p.slug = v.slug on conflict (product_id, sort_order) do nothing;
+
+--- supabase/migrations/0014_seed_product_variants.sql ---
+insert into public.product_variants (product_id, size, color_name_fr, color_name_ar, color_hex, sku, stock) select p.id, v.size, v.cnf, v.cna, v.hex, p.slug || '-' || v.size || '-' || replace(v.hex, '#', ''), v.stock from (values ('robe-florale-cream','S','Beige','بيج','#e8dccc',5),('robe-florale-cream','S','Noir','أسود','#1a1a1a',5),('robe-florale-cream','M','Beige','بيج','#e8dccc',8),('robe-florale-cream','M','Noir','أسود','#1a1a1a',8),('robe-florale-cream','L','Beige','بيج','#e8dccc',3),('robe-florale-cream','L','Noir','أسود','#1a1a1a',3),('robe-florale-cream','XL','Beige','بيج','#e8dccc',2),('robe-florale-cream','XL','Noir','أسود','#1a1a1a',2),('veste-beige-oversize','S','Beige','بيج','#e8dccc',6),('veste-beige-oversize','S','Camel','جمل','#c19a6b',6),('veste-beige-oversize','M','Beige','بيج','#e8dccc',4),('veste-beige-oversize','M','Camel','جمل','#c19a6b',4),('veste-beige-oversize','L','Beige','بيج','#e8dccc',5),('veste-beige-oversize','L','Camel','جمل','#c19a6b',5),('veste-beige-oversize','XL','Beige','بيج','#e8dccc',0),('veste-beige-oversize','XL','Camel','جمل','#c19a6b',0),('ensemble-noir-elegant','XS','Noir','أسود','#1a1a1a',3),('ensemble-noir-elegant','S','Noir','أسود','#1a1a1a',5),('ensemble-noir-elegant','M','Noir','أسود','#1a1a1a',7),('ensemble-noir-elegant','L','Noir','أسود','#1a1a1a',2),('tailleur-plaid-chic','S','Gris','رمادي','#8a8178',4),('tailleur-plaid-chic','S','Noir','أسود','#1a1a1a',4),('tailleur-plaid-chic','M','Gris','رمادي','#8a8178',3),('tailleur-plaid-chic','M','Noir','أسود','#1a1a1a',3),('tailleur-plaid-chic','L','Gris','رمادي','#8a8178',6),('tailleur-plaid-chic','L','Noir','أسود','#1a1a1a',6),('turtleneck-noir-classique','S','Noir','أسود','#1a1a1a',8),('turtleneck-noir-classique','S','Bleu marine','كحلي','#1e3a5f',8),('turtleneck-noir-classique','M','Noir','أسود','#1a1a1a',12),('turtleneck-noir-classique','M','Bleu marine','كحلي','#1e3a5f',12),('turtleneck-noir-classique','L','Noir','أسود','#1a1a1a',10),('turtleneck-noir-classique','L','Bleu marine','كحلي','#1e3a5f',10),('turtleneck-noir-classique','XL','Noir','أسود','#1a1a1a',6),('turtleneck-noir-classique','XL','Bleu marine','كحلي','#1e3a5f',6),('turtleneck-noir-classique','XXL','Noir','أسود','#1a1a1a',4),('turtleneck-noir-classique','XXL','Bleu marine','كحلي','#1e3a5f',4),('chemise-florale-ete','S','Olive','زيتي','#6b7c5a',7),('chemise-florale-ete','S','Blanc','أبيض','#ffffff',7),('chemise-florale-ete','M','Olive','زيتي','#6b7c5a',9),('chemise-florale-ete','M','Blanc','أبيض','#ffffff',9),('chemise-florale-ete','L','Olive','زيتي','#6b7c5a',5),('chemise-florale-ete','L','Blanc','أبيض','#ffffff',5),('chemise-florale-ete','XL','Olive','زيتي','#6b7c5a',3),('chemise-florale-ete','XL','Blanc','أبيض','#ffffff',3),('veste-automne-noir','M','Noir','أسود','#1a1a1a',5),('veste-automne-noir','M','Gris','رمادي','#8a8178',5),('veste-automne-noir','L','Noir','أسود','#1a1a1a',7),('veste-automne-noir','L','Gris','رمادي','#8a8178',7),('veste-automne-noir','XL','Noir','أسود','#1a1a1a',4),('veste-automne-noir','XL','Gris','رمادي','#8a8178',4),('veste-automne-noir','XXL','Noir','أسود','#1a1a1a',2),('veste-automne-noir','XXL','Gris','رمادي','#8a8178',2),('ensemble-teal-modern','S','Olive','زيتي','#6b7c5a',3),('ensemble-teal-modern','M','Olive','زيتي','#6b7c5a',6),('ensemble-teal-modern','L','Olive','زيتي','#6b7c5a',4),('ensemble-teal-modern','XL','Olive','زيتي','#6b7c5a',2),('costume-garcon-elegant','34','Noir','أسود','#1a1a1a',5),('costume-garcon-elegant','34','Bleu marine','كحلي','#1e3a5f',5),('costume-garcon-elegant','36','Noir','أسود','#1a1a1a',7),('costume-garcon-elegant','36','Bleu marine','كحلي','#1e3a5f',7),('costume-garcon-elegant','38','Noir','أسود','#1a1a1a',4),('costume-garcon-elegant','38','Bleu marine','كحلي','#1e3a5f',4),('costume-garcon-elegant','40','Noir','أسود','#1a1a1a',3),('costume-garcon-elegant','40','Bleu marine','كحلي','#1e3a5f',3),('ensemble-bebe-denim','34','Bleu marine','كحلي','#1e3a5f',8),('ensemble-bebe-denim','36','Bleu marine','كحلي','#1e3a5f',6),('ensemble-bebe-denim','38','Bleu marine','كحلي','#1e3a5f',5),('robe-fille-florale','34','Rose poudré','وردي','#e8c4c0',6),('robe-fille-florale','34','Blanc','أبيض','#ffffff',6),('robe-fille-florale','36','Rose poudré','وردي','#e8c4c0',4),('robe-fille-florale','36','Blanc','أبيض','#ffffff',4),('robe-fille-florale','38','Rose poudré','وردي','#e8c4c0',5),('robe-fille-florale','38','Blanc','أبيض','#ffffff',5),('robe-fille-florale','40','Rose poudré','وردي','#e8c4c0',3),('robe-fille-florale','40','Blanc','أبيض','#ffffff',3),('tracksuit-garcon-sport','34','Noir','أسود','#1a1a1a',7),('tracksuit-garcon-sport','34','Gris','رمادي','#8a8178',7),('tracksuit-garcon-sport','36','Noir','أسود','#1a1a1a',5),('tracksuit-garcon-sport','36','Gris','رمادي','#8a8178',5),('tracksuit-garcon-sport','38','Noir','أسود','#1a1a1a',6),('tracksuit-garcon-sport','38','Gris','رمادي','#8a8178',6),('tracksuit-garcon-sport','40','Noir','أسود','#1a1a1a',4),('tracksuit-garcon-sport','40','Gris','رمادي','#8a8178',4),('tracksuit-garcon-sport','42','Noir','أسود','#1a1a1a',2),('tracksuit-garcon-sport','42','Gris','رمادي','#8a8178',2),('sac-a-main-cuir','One Size','Camel','جمل','#c19a6b',15),('sac-a-main-cuir','One Size','Noir','أسود','#1a1a1a',15),('sac-a-main-cuir','One Size','Bordeaux','خمري','#722f37',15),('lunettes-soleil-style','One Size','Noir','أسود','#1a1a1a',20),('lunettes-soleil-style','One Size','Camel','جمل','#c19a6b',20),('bijoux-set-elegant','One Size','Or','ذهبي','#d4af37',12),('ceinture-cuir-premium','One Size','Noir','أسود','#1a1a1a',18),('ceinture-cuir-premium','One Size','Camel','جمل','#c19a6b',18)) as v(slug, size, cnf, cna, hex, stock) join public.products p on p.slug = v.slug on conflict (product_id, size, color_hex) do nothing;
+
+--- supabase/migrations/0015_seed_settings.sql ---
+insert into public.settings (key, value, is_public) values ('store_name', 'RadiaStore', true),('whatsapp_number', '213555000000', true),('contact_email', 'contact@radiastore.dz', true) on conflict (key) do nothing;
+
+
+=== TS HELPERS ===
+
+--- lib/supabase/server.ts ---
+import 'server-only';
+import { cookies } from 'next/headers';
+import { createServerClient } from '@supabase/ssr';
+import { createClient as createServiceClient } from '@supabase/supabase-js';
+export async function createSupabaseServerClient() {
+  const cookieStore = await cookies();
+  return createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: { getAll() { return cookieStore.getAll(); }, setAll(cookiesToSet) { try { for (const { name, value, options } of cookiesToSet) { cookieStore.set(name, value, options); } } catch {} } },
+  });
+}
+export function createSupabaseServiceRoleClient() {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error('SUPABASE_SERVICE_ROLE_KEY is not set');
+  return createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+--- lib/supabase/client.ts ---
+'use client';
+import { createBrowserClient } from '@supabase/ssr';
+type BrowserClient = ReturnType<typeof createBrowserClient>;
+let cached: BrowserClient | undefined;
+export function getSupabaseBrowserClient(): BrowserClient {
+  if (!cached) {
+    cached = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
+  }
+  return cached;
+}
+
+--- lib/supabase/middleware.ts ---
+import { createServerClient } from '@supabase/ssr';
+import type { NextRequest, NextResponse } from 'next/server';
+import { NextResponse as R } from 'next/server';
+export async function updateSupabaseSession(request: NextRequest) {
+  let response = R.next();
+  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: { getAll() { return request.cookies.getAll(); }, setAll(cookiesToSet) { for (const { name, value } of cookiesToSet) { request.cookies.set(name, value); } response = R.next({ request }); for (const { name, value, options } of cookiesToSet) { response.cookies.set(name, value, options); } } },
+  });
+  await supabase.auth.getUser();
+  return response as NextResponse;
+}
+
+--- lib/db/shipping.ts ---
+import 'server-only';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+export type DeliveryType = 'home' | 'desk';
+export type UnknownWilayaReason = 'unknown' | 'inactive' | 'missing_rate' | 'invalid_input';
+export class UnknownWilayaError extends Error {
+  constructor(public readonly wilayaCode: number, public readonly reason: UnknownWilayaReason) {
+    super(`Unknown wilaya (${wilayaCode}): ${reason}`); this.name = 'UnknownWilayaError';
+  }
+}
+export async function getShippingFee(wilayaCode: number, deliveryType: DeliveryType): Promise<number> {
+  if (!Number.isInteger(wilayaCode) || wilayaCode < 1 || wilayaCode > 999) throw new UnknownWilayaError(wilayaCode, 'invalid_input');
+  if (deliveryType !== 'home' && deliveryType !== 'desk') throw new UnknownWilayaError(wilayaCode, 'invalid_input');
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.rpc('get_shipping_fee', { p_wilaya_code: wilayaCode, p_delivery_type: deliveryType });
+  if (error) {
+    const msg = error.message ?? '';
+    if (msg.includes('unknown_wilaya')) throw new UnknownWilayaError(wilayaCode, 'unknown');
+    if (msg.includes('inactive_wilaya')) throw new UnknownWilayaError(wilayaCode, 'inactive');
+    if (msg.includes('missing_shipping_rate')) throw new UnknownWilayaError(wilayaCode, 'missing_rate');
+    throw error;
+  }
+  if (typeof data !== 'number' || !Number.isFinite(data) || data < 0) throw new UnknownWilayaError(wilayaCode, 'missing_rate');
+  return data;
+}
+
+
+=== TESTS ===
+
+--- supabase/tests/database/01_anon.test.sql ---
+begin;
+select plan(10);
+set local role anon;
+
+select is((select count(*)::int from public.wilayas where is_active), 69, 'anon sees 69 wilayas');
+select is((select count(*)::int from public.categories), 4, 'anon sees 4 categories');
+select is((select count(*)::int from public.products), 16, 'anon sees 16 products');
+select is((select count(*)::int from public.product_variants), 93, 'anon sees 93 variants');
+select is((select count(*)::int from public.product_images), 48, 'anon sees 48 images');
+select is((select count(*)::int from public.settings where is_public), 3, 'anon sees 3 settings');
+select throws_ok('select * from public.orders limit 1', '42501', 'permission denied for table orders', 'anon cannot read orders');
+select is(public.get_shipping_fee(16,'home'), 400, 'anon gets fee for Alger');
+select is(public.is_admin(), false, 'anon is not admin');
+select lives_ok('select * from public.active_products_summary', 'anon can read view');
+
+select * from finish();
+rollback;
+
+--- supabase/tests/database/02_customer.test.sql ---
+begin;
+select plan(5);
+
+-- We must insert the test user and order as service_role to set up the test
+set local role service_role;
+insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at) values ('22222222-2222-2222-2222-222222222222', '00000000-0000-0000-0000-000000000000','authenticated','authenticated','alice@test.local', now(), '{}'::jsonb, '{}'::jsonb, now(), now()) on conflict (id) do nothing;
+insert into public.profiles (id, email, full_name, role) values ('22222222-2222-2222-2222-222222222222','alice@test.local','Alice','customer') on conflict (id) do update set role = excluded.role;
+insert into public.orders (public_id, customer_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, subtotal, shipping, total, status) values ('RS-TEST-A', '22222222-2222-2222-2222-222222222222','Alice','0555123456',16,'Alger','الجزائر','Alger','addr A','home',1000,400,1400,'new') on conflict (public_id) do nothing;
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}';
+
+select is((select count(*)::int from public.orders), 1, 'customer sees 1 order');
+select throws_ok($$ insert into public.orders (public_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, subtotal, shipping, total) values ('RS-TEST-HACK','H','0555123456',16,'A','A','A','A','home',0,0,0) $$, '42501', 'permission denied for table orders', 'customer cannot insert order');
+select throws_ok($$ update public.profiles set role = 'admin' where id = '22222222-2222-2222-2222-222222222222' $$, '42501', 'permission denied for table profiles', 'customer cannot escalate role');
+select lives_ok($$ update public.profiles set full_name = 'Alice Updated' where id = '22222222-2222-2222-2222-222222222222' $$, 'customer can update full_name');
+select throws_ok($$ perform public.decrement_stock_atomic((select id from public.product_variants limit 1), 1) $$, '42501', 'permission denied for function decrement_stock_atomic', 'customer cannot execute decrement_stock_atomic');
+
+select * from finish();
+rollback;
+
+--- supabase/tests/database/03_admin.test.sql ---
+begin;
+select plan(4);
+
+set local role service_role;
+insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at) values ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-000000000000','authenticated','authenticated','admin@test.local', now(), '{}'::jsonb, '{}'::jsonb, now(), now()) on conflict (id) do nothing;
+insert into public.profiles (id, email, full_name, role) values ('11111111-1111-1111-1111-111111111111','admin@test.local','Admin','admin') on conflict (id) do update set role = excluded.role;
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+
+select is(public.is_admin(), true, 'admin user is_admin returns true');
+select lives_ok('select * from public.orders', 'admin can read orders');
+select throws_ok($$ insert into public.orders (public_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, subtotal, shipping, total) values ('RS-TEST-ADM','Admin','0555123456',16,'A','A','A','A','home',0,0,0) $$, '42501', 'permission denied for table orders', 'admin cannot insert order directly via API (must use service_role)');
+select throws_ok($$ perform public.decrement_stock_atomic((select id from public.product_variants limit 1), 1) $$, '42501', 'permission denied for function decrement_stock_atomic', 'admin cannot execute decrement_stock_atomic directly');
+
+select * from finish();
+rollback;
+
+--- supabase/tests/database/04_rpcs.test.sql ---
+begin;
+select plan(5);
+
+select is(public.get_shipping_fee(16,'home'), 400, 'shipping base home');
+select is(public.get_shipping_fee(3,'home'), 700, 'shipping high plateau home');
+select is(public.get_shipping_fee(1,'home'), 1000, 'shipping south home');
+select throws_ok('select public.get_shipping_fee(999,''home'')', 'P0002', 'unknown_wilaya', 'unknown wilaya fails closed');
+
+set local role service_role;
+select lives_ok('select public.decrement_stock_atomic((select id from public.product_variants limit 1), 1)', 'service_role can decrement stock');
+
+select * from finish();
+rollback;

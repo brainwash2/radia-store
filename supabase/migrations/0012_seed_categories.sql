@@ -1,0 +1,1 @@
+insert into public.categories (slug, name_fr, name_ar, sort_order) values ('women','Femme','نساء',1),('men','Homme','رجال',2),('kids','Enfant','أطفال',3),('accessories','Accessoires','إكسسوارات',4) on conflict (slug) do nothing;

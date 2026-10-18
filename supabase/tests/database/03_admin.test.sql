@@ -1,0 +1,12 @@
+begin;
+select plan(4);
+insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at) values ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-000000000000','authenticated','authenticated','admin@test.local', now(), '{}'::jsonb, '{}'::jsonb, now(), now()) on conflict (id) do nothing;
+insert into public.profiles (id, email, full_name, role) values ('11111111-1111-1111-1111-111111111111','admin@test.local','Admin','admin') on conflict (id) do update set role = excluded.role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+select is(public.is_admin(), true, 'admin user is_admin returns true');
+select lives_ok('select * from public.orders', 'admin can read orders');
+select throws_ok($$ insert into public.orders (public_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, subtotal, shipping, total) values ('RS-TEST-ADM','Admin','0555123456',16,'A','A','A','A','home',0,0,0) $$, '42501', 'permission denied for table orders', 'admin cannot insert order directly via API (must use service_role)');
+select throws_ok($$ select public.decrement_stock_atomic((select id from public.product_variants limit 1), 1) $$, '42501', 'permission denied for function decrement_stock_atomic', 'admin cannot execute decrement_stock_atomic directly');
+select * from finish();
+rollback;
