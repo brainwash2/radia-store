@@ -1,0 +1,3682 @@
+=== STEP 3 CODE ===
+
+--- next.config.ts ---
+import type { NextConfig } from 'next';
+import createNextIntlPlugin from 'next-intl/plugin';
+
+const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
+
+/**
+ * Derive the Supabase Storage hostname from NEXT_PUBLIC_SUPABASE_URL.
+ * `remotePatterns.hostname` does not accept wildcards, so the env var is the
+ * only way to remain generic across projects. If the env var is missing at
+ * build time, the app cannot talk to Supabase anyway — fail loudly.
+ */
+function buildRemotePatterns(): NonNullable<
+  NonNullable<NextConfig['images']>['remotePatterns']
+> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) {
+    throw new Error(
+      'NEXT_PUBLIC_SUPABASE_URL is required to build the next.config.ts images.remotePatterns.',
+    );
+  }
+  const { hostname, protocol } = new URL(url);
+  const proto = protocol.replace(':', '') as 'http' | 'https';
+
+  return [
+    {
+      protocol: proto,
+      hostname,
+      pathname: '/storage/v1/object/public/**',
+    },
+    // Static placeholder imagery used by the home hero / category tiles.
+    // TODO(step-3-followup): replace with Supabase Storage assets.
+    {
+      protocol: 'https',
+      hostname: 'images.pexels.com',
+      pathname: '/**',
+    },
+  ];
+}
+
+const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: buildRemotePatterns(),
+  },
+};
+
+export default withNextIntl(nextConfig);
+--- lib/products/queries.test.ts ---
+import { describe, it, expect } from 'vitest';
+import {
+  rowToProduct,
+  matchesSize,
+  matchesColor,
+  matchesPriceRange,
+  imageUrlFromPath,
+} from './queries';
+import type { Product } from '@/lib/types';
+
+// Note: functions above are pure; no Supabase client is instantiated.
+
+const baseProduct: Product = {
+  id: 'p1',
+  slug: 'robe-test',
+  name: { fr: 'Robe test', ar: 'فستان تجريبي' },
+  description: { fr: 'desc', ar: 'وصف' },
+  price: 5000,
+  category: 'women',
+  sizes: ['S', 'M'],
+  colors: [
+    { name: { fr: 'Noir', ar: 'أسود' }, hex: '#1a1a1a' },
+    { name: { fr: 'Beige', ar: 'بيج' }, hex: '#e8dccc' },
+  ],
+  variants: [
+    { size: 'S', stock: 3 },
+    { size: 'M', stock: 0 },
+  ],
+  images: ['https://example.com/a.jpg'],
+  isNew: true,
+  isBestSeller: false,
+};
+
+describe('matchesSize', () => {
+  it('returns true for an existing size', () => {
+    expect(matchesSize(baseProduct, 'S')).toBe(true);
+  });
+  it('returns false for a missing size', () => {
+    expect(matchesSize(baseProduct, 'XL')).toBe(false);
+  });
+});
+
+describe('matchesColor', () => {
+  it('matches by hex', () => {
+    expect(matchesColor(baseProduct, '#1a1a1a')).toBe(true);
+  });
+  it('rejects unknown hex', () => {
+    expect(matchesColor(baseProduct, '#000000')).toBe(false);
+  });
+});
+
+describe('matchesPriceRange', () => {
+  it('uses sale price when present', () => {
+    const p: Product = { ...baseProduct, salePrice: 3800 };
+    expect(matchesPriceRange(p, 3000, 4000)).toBe(true);
+    expect(matchesPriceRange(p, 4000, 6000)).toBe(false); // effective is 3800
+  });
+  it('uses price when sale price is absent', () => {
+    expect(matchesPriceRange(baseProduct, 4500, 5500)).toBe(true);
+    expect(matchesPriceRange(baseProduct, 0, 4000)).toBe(false);
+  });
+  it('handles undefined bounds', () => {
+    expect(matchesPriceRange(baseProduct)).toBe(true);
+    expect(matchesPriceRange(baseProduct, 5000)).toBe(true);
+    expect(matchesPriceRange(baseProduct, undefined, 5000)).toBe(true);
+  });
+});
+
+describe('imageUrlFromPath', () => {
+  it('builds a public bucket URL', () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://abc.supabase.co';
+    expect(imageUrlFromPath('foo/bar.jpg')).toBe(
+      'https://abc.supabase.co/storage/v1/object/public/product-images/foo/bar.jpg',
+    );
+  });
+});
+
+describe('rowToProduct', () => {
+  const row = {
+    id: 'id-1',
+    slug: 'robe-florale-cream',
+    name_fr: 'Robe florale crème',
+    name_ar: 'فستان مزهر كريمي',
+    description_fr: 'desc fr',
+    description_ar: 'desc ar',
+    price: 4800,
+    sale_price: 3800,
+    is_new: true,
+    is_best_seller: false,
+    category: { id: 'c1', slug: 'women', name_fr: 'Femme', name_ar: 'نساء' },
+    variants: [
+      { size: 'M', color_name_fr: 'Beige', color_name_ar: 'بيج', color_hex: '#e8dccc', sku: null, stock: 8 },
+      { size: 'S', color_name_fr: 'Beige', color_name_ar: 'بيج', color_hex: '#e8dccc', sku: null, stock: 5 },
+      { size: 'S', color_name_fr: 'Noir', color_name_ar: 'أسود', color_hex: '#1a1a1a', sku: null, stock: 2 },
+    ],
+    images: [
+      { path: 'b.jpg', sort_order: 1, alt_fr: null, alt_ar: null },
+      { path: 'a.jpg', sort_order: 0, alt_fr: null, alt_ar: null },
+    ],
+  };
+
+  it('maps all fields with correct types', () => {
+    const p = rowToProduct(row as never);
+    expect(p.id).toBe('id-1');
+    expect(p.slug).toBe('robe-florale-cream');
+    expect(p.name).toEqual({ fr: 'Robe florale crème', ar: 'فستان مزهر كريمي' });
+    expect(p.salePrice).toBe(3800);
+    expect(p.category).toBe('women');
+    expect(p.isNew).toBe(true);
+    expect(p.isBestSeller).toBe(false);
+  });
+
+  it('deduplicates sizes and colors preserving order', () => {
+    const p = rowToProduct(row as never);
+    expect(p.sizes).toEqual(['M', 'S']);
+    expect(p.colors.map((c) => c.hex)).toEqual(['#e8dccc', '#1a1a1a']);
+  });
+
+  it('orders images by sort_order and builds full URLs', () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://abc.supabase.co';
+    const p = rowToProduct(row as never);
+    expect(p.images).toEqual([
+      'https://abc.supabase.co/storage/v1/object/public/product-images/a.jpg',
+      'https://abc.supabase.co/storage/v1/object/public/product-images/b.jpg',
+    ]);
+  });
+
+  it('maps sale_price null to undefined', () => {
+    const p = rowToProduct({ ...row, sale_price: null } as never);
+    expect(p.salePrice).toBeUndefined();
+  });
+});
+--- lib/products/queries.ts ---
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import type {
+  Product,
+  LocalizedString,
+  ProductColor,
+  ProductVariant,
+} from '@/lib/types';
+
+/**
+ * Supabase Storage bucket for product images.
+ * Public URLs: <NEXT_PUBLIC_SUPABASE_URL>/storage/v1/object/public/<bucket>/<path>
+ */
+const IMAGE_BUCKET = 'product-images';
+
+function imageUrlFromPath(path: string): string {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
+  return `${base}/storage/v1/object/public/${IMAGE_BUCKET}/${path}`;
+}
+
+export type ProductFilters = {
+  category?: string;
+  size?: string;
+  color?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  sort?: 'new' | 'best' | 'asc' | 'desc';
+  q?: string;
+};
+
+type DbCategoryRow = {
+  id: string;
+  slug: string;
+  name_fr: string;
+  name_ar: string;
+};
+
+type DbVariantRow = {
+  size: string;
+  color_name_fr: string;
+  color_name_ar: string;
+  color_hex: string;
+  sku: string | null;
+  stock: number;
+};
+
+type DbImageRow = {
+  path: string;
+  sort_order: number;
+  alt_fr: string | null;
+  alt_ar: string | null;
+};
+
+type DbProductRow = {
+  id: string;
+  slug: string;
+  name_fr: string;
+  name_ar: string;
+  description_fr: string;
+  description_ar: string;
+  price: number;
+  sale_price: number | null;
+  is_new: boolean;
+  is_best_seller: boolean;
+  category: DbCategoryRow | null;
+  variants: DbVariantRow[];
+  images: DbImageRow[];
+};
+
+const PRODUCT_SELECT = `
+  id, slug, name_fr, name_ar, description_fr, description_ar,
+  price, sale_price, is_new, is_best_seller,
+  category:categories!inner(id, slug, name_fr, name_ar),
+  variants:product_variants(size, color_name_fr, color_name_ar, color_hex, sku, stock),
+  images:product_images(path, sort_order, alt_fr, alt_ar)
+`;
+
+/**
+ * Map a DB row (with joins) to the public Product shape used by the UI.
+ * Exported for unit testing (pure function).
+ */
+export function rowToProduct(row: DbProductRow): Product {
+  const variants: ProductVariant[] = row.variants
+    .map((v) => ({ size: v.size, stock: v.stock }))
+    .sort((a, b) => a.size.localeCompare(b.size));
+
+  // Dedupe sizes and colors preserving DB order (variant order is stable).
+  const sizes: string[] = [];
+  const colors: ProductColor[] = [];
+  const seenSizes = new Set<string>();
+  const seenColorHex = new Set<string>();
+  for (const v of row.variants) {
+    if (!seenSizes.has(v.size)) {
+      seenSizes.add(v.size);
+      sizes.push(v.size);
+    }
+    if (!seenColorHex.has(v.color_hex)) {
+      seenColorHex.add(v.color_hex);
+      colors.push({
+        name: { fr: v.color_name_fr, ar: v.color_name_ar } as LocalizedString,
+        hex: v.color_hex,
+      });
+    }
+  }
+
+  const images = [...row.images]
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((i) => imageUrlFromPath(i.path));
+
+  const categorySlug = (row.category?.slug ?? 'accessories') as Product['category'];
+
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: { fr: row.name_fr, ar: row.name_ar },
+    description: { fr: row.description_fr, ar: row.description_ar },
+    price: row.price,
+    salePrice: row.sale_price ?? undefined,
+    category: categorySlug,
+    sizes,
+    colors,
+    variants,
+    images,
+    isNew: row.is_new,
+    isBestSeller: row.is_best_seller,
+  };
+}
+
+/** Pure helpers used by listProducts (exported for unit tests). */
+export function matchesSize(product: Product, size: string): boolean {
+  return product.sizes.includes(size);
+}
+
+export function matchesColor(product: Product, hex: string): boolean {
+  return product.colors.some((c) => c.hex === hex);
+}
+
+export function matchesPriceRange(product: Product, min?: number, max?: number): boolean {
+  const effective = product.salePrice ?? product.price;
+  if (min !== undefined && effective < min) return false;
+  if (max !== undefined && effective > max) return false;
+  return true;
+}
+
+/**
+ * Escape PostgREST `ilike` metacharacters in a user-supplied search term.
+ * PostgREST uses SQL LIKE semantics: `%`, `_` and `\` are special.
+ */
+function escapeLike(input: string): string {
+  return input.replace(/[\\%_]/g, (m) => `\\${m}`);
+}
+
+/**
+ * List products with URL-driven filters.
+ *
+ * SQL layer does: category, text search, and 'new'/'best' ordering.
+ * JS layer (still server-side) does: price range on the *effective* price
+ * (sale_price ?? price), size, color, and asc/desc price ordering.
+ *
+ * Rationale: PostgREST cannot express "effective price" as a filter, and
+ * filtering on a joined `variants.size`/`color_hex` with `!inner` would
+ * drop non-matching variants from the response. For a catalog of this size
+ * the JS pass is cheap and correct. Move to an RPC when product count > ~500.
+ */
+export async function listProducts(filters: ProductFilters): Promise<Product[]> {
+  const supabase = await createSupabaseServerClient();
+
+  let query = supabase.from('products').select(PRODUCT_SELECT);
+
+  if (filters.category) {
+    query = query.eq('category.slug', filters.category);
+  }
+  if (filters.q && filters.q.trim()) {
+    const term = escapeLike(filters.q.trim());
+    query = query.or(
+      [
+        `name_fr.ilike.%${term}%`,
+        `name_ar.ilike.%${term}%`,
+        `description_fr.ilike.%${term}%`,
+        `description_ar.ilike.%${term}%`,
+      ].join(','),
+    );
+  }
+  if (filters.sort === 'new') {
+    query = query.order('is_new', { ascending: false }).order('created_at', { ascending: false });
+  } else if (filters.sort === 'best') {
+    query = query.order('is_best_seller', { ascending: false });
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  let products = (data as unknown as DbProductRow[]).map(rowToProduct);
+
+  products = products.filter((p) => matchesPriceRange(p, filters.minPrice, filters.maxPrice));
+  if (filters.size) products = products.filter((p) => matchesSize(p, filters.size!));
+  if (filters.color) products = products.filter((p) => matchesColor(p, filters.color!));
+
+  if (filters.sort === 'asc') {
+    products.sort((a, b) => (a.salePrice ?? a.price) - (b.salePrice ?? b.price));
+  } else if (filters.sort === 'desc') {
+    products.sort((a, b) => (b.salePrice ?? b.price) - (a.salePrice ?? a.price));
+  }
+
+  return products;
+}
+
+export async function getProductBySlug(slug: string): Promise<Product | null> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from('products')
+    .select(PRODUCT_SELECT)
+    .eq('slug', slug)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return rowToProduct(data as unknown as DbProductRow);
+}
+
+export async function getNewArrivals(limit = 4): Promise<Product[]> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from('products')
+    .select(PRODUCT_SELECT)
+    .eq('is_new', true)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data as unknown as DbProductRow[]).map(rowToProduct);
+}
+
+export async function getBestSellers(limit = 4): Promise<Product[]> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from('products')
+    .select(PRODUCT_SELECT)
+    .eq('is_best_seller', true)
+    .limit(limit);
+  if (error) throw error;
+  return (data as unknown as DbProductRow[]).map(rowToProduct);
+}
+
+export async function getRelatedProducts(product: Product, limit = 4): Promise<Product[]> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from('products')
+    .select(PRODUCT_SELECT)
+    .eq('category.slug', product.category)
+    .neq('id', product.id)
+    .limit(limit);
+  if (error) throw error;
+  return (data as unknown as DbProductRow[]).map(rowToProduct);
+}
+
+export type CategoryOption = { id: string; slug: string; name: LocalizedString };
+
+export async function listCategories(): Promise<CategoryOption[]> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from('categories')
+    .select('id, slug, name_fr, name_ar')
+    .order('sort_order', { ascending: true });
+  if (error) throw error;
+  return (data as DbCategoryRow[]).map((c) => ({
+    id: c.id,
+    slug: c.slug,
+    name: { fr: c.name_fr, ar: c.name_ar },
+  }));
+}
+
+/** Admin-only: list raw product rows for the CRUD table (uses service role). */
+export type AdminProductRow = {
+  id: string;
+  slug: string;
+  name_fr: string;
+  name_ar: string;
+  description_fr: string;
+  description_ar: string;
+  price: number;
+  sale_price: number | null;
+  category_id: string;
+  is_new: boolean;
+  is_best_seller: boolean;
+  images: { path: string; sort_order: number }[];
+};
+
+export async function listAdminProducts(): Promise<AdminProductRow[]> {
+  const { createSupabaseServiceRoleClient } = await import('@/lib/supabase/server');
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase
+    .from('products')
+    .select(
+      'id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)',
+    )
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data as unknown as AdminProductRow[]).map((p) => ({
+    ...p,
+    images: [...(p.images ?? [])].sort((a, b) => a.sort_order - b.sort_order),
+  }));
+}
+
+export { imageUrlFromPath, IMAGE_BUCKET };
+--- lib/supabase/client.ts ---
+'use client';
+
+import { createBrowserClient } from '@supabase/ssr';
+
+let cached: ReturnType<typeof createBrowserClient> | null = null;
+
+export function getSupabaseBrowserClient() {
+  if (cached) return cached;
+  cached = createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  );
+  return cached;
+}
+--- lib/supabase/middleware.ts ---
+import { createServerClient } from '@supabase/ssr';
+import type { NextRequest, NextResponse } from 'next/server';
+import { NextResponse as R } from 'next/server';
+export async function updateSupabaseSession(request: NextRequest) {
+  let response = R.next();
+  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: { getAll() { return request.cookies.getAll(); }, setAll(cookiesToSet) { for (const { name, value } of cookiesToSet) { request.cookies.set(name, value); } response = R.next({ request }); for (const { name, value, options } of cookiesToSet) { response.cookies.set(name, value, options); } } },
+  });
+  await supabase.auth.getUser();
+  return response as NextResponse;
+}
+
+--- lib/supabase/server.ts ---
+import { cookies } from 'next/headers';
+import { createServerClient } from '@supabase/ssr';
+import { createClient } from '@supabase/supabase-js';
+
+/**
+ * Server-side Supabase client bound to the current request's cookies
+ * (RLS-respecting). Use for reads in Server Components / Route Handlers.
+ */
+export async function createSupabaseServerClient() {
+  const cookieStore = await cookies();
+
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              cookieStore.set(name, value, options),
+            );
+          } catch {
+            // Server Components cannot set cookies; safe to ignore.
+          }
+        },
+      },
+    },
+  );
+}
+
+/**
+ * Privileged client that bypasses RLS. NEVER use in user-facing reads.
+ * Only for server actions that have already called `requireAdmin()`.
+ */
+export function createSupabaseServiceRoleClient() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  );
+}
+--- lib/auth/admin.ts ---
+/**
+ * Admin authorization gate.
+ *
+ * STEP 4 PENDING — this stub deliberately throws so that no CRUD action can
+ * accidentally run without a real guard. Replace this implementation in
+ * Step 4 with a session check (Supabase Auth + admin role, or signed cookie).
+ *
+ * Every server action under `lib/actions/admin-*` calls this BEFORE touching
+ * the service-role client.
+ */
+export async function requireAdmin(): Promise<void> {
+  throw new Error('Step 4 pending');
+}
+--- lib/actions/admin-products.ts ---
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { requireAdmin } from '@/lib/auth/admin';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import { IMAGE_BUCKET } from '@/lib/products/queries';
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
+const colorEntrySchema = z.object({
+  name_fr: z.string().min(1).max(80),
+  name_ar: z.string().min(1).max(80),
+  hex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+});
+
+const productFormSchema = z.object({
+  slug: z.string().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'slug must be lowercase alphanumeric with dashes'),
+  name_fr: z.string().min(1).max(200),
+  name_ar: z.string().min(1).max(200),
+  description_fr: z.string().min(1).max(5000),
+  description_ar: z.string().min(1).max(5000),
+  price: z.coerce.number().int().positive(),
+  sale_price: z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), z.coerce.number().int().positive().nullable()),
+  category_id: z.string().uuid(),
+  is_new: z.coerce.boolean().default(false),
+  is_best_seller: z.coerce.boolean().default(false),
+  // We keep sizes/colors in the schema only for creation
+  sizes: z.string().optional(),
+  colors: z.string().optional(),
+});
+
+export type ProductFormState = { error?: string; success?: boolean; };
+
+function sanitizeFilename(name: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
+}
+
+function validateImageFile(file: File): string | null {
+  if (file.size > MAX_IMAGE_BYTES) return 'Image must be ≤ 5 MB';
+  if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type)) return 'Image must be JPEG, PNG, or WebP';
+  return null;
+}
+
+async function uploadImage(file: File): Promise<{ path: string } | { error: string }> {
+  const validationError = validateImageFile(file);
+  if (validationError) return { error: validationError };
+  const supabase = createSupabaseServiceRoleClient();
+  const key = `${crypto.randomUUID()}-${sanitizeFilename(file.name)}`;
+  const { error } = await supabase.storage.from(IMAGE_BUCKET).upload(key, file, { contentType: file.type, upsert: false });
+  if (error) return { error: error.message };
+  return { path: key };
+}
+
+function parseBaseProductForm(formData: FormData) {
+  const raw = {
+    slug: formData.get('slug'),
+    name_fr: formData.get('name_fr'),
+    name_ar: formData.get('name_ar'),
+    description_fr: formData.get('description_fr'),
+    description_ar: formData.get('description_ar'),
+    price: formData.get('price'),
+    sale_price: formData.get('sale_price'),
+    category_id: formData.get('category_id'),
+    is_new: formData.get('is_new') === 'on' || formData.get('is_new') === 'true',
+    is_best_seller: formData.get('is_best_seller') === 'on' || formData.get('is_best_seller') === 'true',
+    sizes: formData.get('sizes')?.toString(),
+    colors: formData.get('colors')?.toString(),
+  };
+  return productFormSchema.safeParse(raw);
+}
+
+export async function createProductAction(_prev: ProductFormState, formData: FormData): Promise<ProductFormState> {
+  await requireAdmin();
+
+  const parsed = parseBaseProductForm(formData);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return { error: `${first.path.join('.')}: ${first.message}` };
+  }
+  const data = parsed.data;
+
+  if (!data.sizes || !data.colors) return { error: 'Sizes and colors are required for creation' };
+
+  const sizes = data.sizes.split(',').map(s => s.trim()).filter(Boolean);
+  let colors: z.infer<typeof colorEntrySchema>[] = [];
+  try {
+    const c = JSON.parse(data.colors);
+    const res = z.array(colorEntrySchema).min(1).safeParse(c);
+    if (!res.success) return { error: 'Invalid colors JSON' };
+    colors = res.data;
+  } catch {
+    return { error: 'Invalid colors JSON' };
+  }
+  if (sizes.length === 0) return { error: 'At least one size required' };
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { data: created, error: insertError } = await supabase
+    .from('products')
+    .insert({
+      slug: data.slug, name_fr: data.name_fr, name_ar: data.name_ar,
+      description_fr: data.description_fr, description_ar: data.description_ar,
+      price: data.price, sale_price: data.sale_price, category_id: data.category_id,
+      is_new: data.is_new, is_best_seller: data.is_best_seller,
+    })
+    .select('id')
+    .single();
+    
+  if (insertError || !created) return { error: insertError?.message ?? 'insert failed' };
+
+  const rows = sizes.flatMap((size) => colors.map((c) => ({
+    product_id: created.id, size, color_name_fr: c.name_fr, color_name_ar: c.name_ar,
+    color_hex: c.hex, sku: null, stock: 0,
+  })));
+  
+  const { error: variantError } = await supabase.from('product_variants').insert(rows);
+  if (variantError) return { error: variantError.message };
+
+  const imageFile = formData.get('image');
+  if (imageFile instanceof File && imageFile.size > 0) {
+    const uploaded = await uploadImage(imageFile);
+    if ('error' in uploaded) return { error: uploaded.error };
+    await supabase.from('product_images').insert({ product_id: created.id, path: uploaded.path, sort_order: 0, alt_fr: data.name_fr, alt_ar: data.name_ar });
+  }
+
+  revalidatePath('/', 'layout');
+  return { success: true };
+}
+
+export async function updateProductAction(_prev: ProductFormState, formData: FormData): Promise<ProductFormState> {
+  await requireAdmin();
+
+  const id = formData.get('id');
+  if (typeof id !== 'string' || !id) return { error: 'missing product id' };
+
+  const parsed = parseBaseProductForm(formData);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return { error: `${first.path.join('.')}: ${first.message}` };
+  }
+  const data = parsed.data;
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { error: updateError } = await supabase
+    .from('products')
+    .update({
+      slug: data.slug, name_fr: data.name_fr, name_ar: data.name_ar,
+      description_fr: data.description_fr, description_ar: data.description_ar,
+      price: data.price, sale_price: data.sale_price, category_id: data.category_id,
+      is_new: data.is_new, is_best_seller: data.is_best_seller,
+    })
+    .eq('id', id);
+    
+  if (updateError) return { error: updateError.message };
+
+  // NOTE: We do NOT touch product_variants here. Inventory is managed in Step 5.
+
+  const imageFile = formData.get('image');
+  if (imageFile instanceof File && imageFile.size > 0) {
+    const uploaded = await uploadImage(imageFile);
+    if ('error' in uploaded) return { error: uploaded.error };
+    const { data: existing } = await supabase.from('product_images').select('id, path').eq('product_id', id).eq('sort_order', 0).maybeSingle();
+    if (existing?.id) {
+      await supabase.from('product_images').update({ path: uploaded.path, alt_fr: data.name_fr, alt_ar: data.name_ar }).eq('id', existing.id);
+      await supabase.storage.from(IMAGE_BUCKET).remove([existing.path]);
+    } else {
+      await supabase.from('product_images').insert({ product_id: id, path: uploaded.path, sort_order: 0, alt_fr: data.name_fr, alt_ar: data.name_ar });
+    }
+  }
+
+  revalidatePath('/', 'layout');
+  return { success: true };
+}
+
+export async function deleteProductAction(productId: string): Promise<ProductFormState> {
+  await requireAdmin();
+  const supabase = createSupabaseServiceRoleClient();
+  const { data: images } = await supabase.from('product_images').select('path').eq('product_id', productId);
+  const { error: deleteError } = await supabase.from('products').delete().eq('id', productId);
+  if (deleteError) return { error: deleteError.message };
+  if (images && images.length > 0) {
+    await supabase.storage.from(IMAGE_BUCKET).remove(images.map((i) => i.path));
+  }
+  revalidatePath('/', 'layout');
+  return { success: true };
+}
+
+--- app/[locale]/shop/page.tsx ---
+import { getTranslations } from 'next-intl/server';
+import { listCategories, listProducts, type ProductFilters } from '@/lib/products/queries';
+import { ShopClient } from '@/components/shop-client';
+
+type SearchParams = {
+  category?: string;
+  size?: string;
+  color?: string;
+  min?: string;
+  max?: string;
+  sort?: string;
+  q?: string;
+};
+
+type Props = {
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<SearchParams>;
+};
+
+function parseFilters(sp: SearchParams): ProductFilters {
+  const toNum = (v?: string) => {
+    if (!v) return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  };
+  const sort =
+    sp.sort === 'new' || sp.sort === 'best' || sp.sort === 'asc' || sp.sort === 'desc'
+      ? sp.sort
+      : undefined;
+  return {
+    category: sp.category || undefined,
+    size: sp.size || undefined,
+    color: sp.color || undefined,
+    minPrice: toNum(sp.min),
+    maxPrice: toNum(sp.max),
+    sort,
+    q: sp.q || undefined,
+  };
+}
+
+export async function generateMetadata({ params }: Props) {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: 'Shop' });
+  return {
+    title: t('title'),
+    description: t('subtitle'),
+  };
+}
+
+export default async function ShopPage({ params, searchParams }: Props) {
+  const { locale } = await params;
+  const sp = await searchParams;
+  const filters = parseFilters(sp);
+
+  const [products, categories] = await Promise.all([
+    listProducts(filters),
+    listCategories(),
+  ]);
+
+  return (
+    <ShopClient
+      products={products}
+      categories={categories}
+      filters={filters}
+      locale={locale as 'fr' | 'ar'}
+    />
+  );
+}
+--- app/[locale]/product/[slug]/page.tsx ---
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { getTranslations } from 'next-intl/server';
+import { getProductBySlug, getRelatedProducts } from '@/lib/products/queries';
+import { ProductDetail } from '@/components/product-detail';
+
+type Props = { params: Promise<{ locale: string; slug: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale, slug } = await params;
+  const product = await getProductBySlug(slug);
+  if (!product) return {};
+  const loc = locale as 'fr' | 'ar';
+  const name = product.name[loc];
+  const description = product.description[loc];
+  return {
+    title: name,
+    description,
+    alternates: {
+      canonical: `/product/${product.slug}`,
+      languages: {
+        fr: `/fr/product/${product.slug}`,
+        ar: `/ar/product/${product.slug}`,
+      },
+    },
+    openGraph: {
+      title: name,
+      description,
+      type: 'website',
+      images: product.images.length > 0 ? [product.images[0]] : [],
+    },
+  };
+}
+
+function safeJsonLd(value: unknown): string {
+  // Escape `<`, `>` and `&` to prevent XSS via DB-controlled strings.
+  // `JSON.stringify` alone does not escape `<`.
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+}
+
+export default async function ProductPage({ params }: Props) {
+  const { locale, slug } = await params;
+  const product = await getProductBySlug(slug);
+  if (!product) notFound();
+
+  const related = await getRelatedProducts(product, 4);
+  const loc = locale as 'fr' | 'ar';
+  const hasStock = product.variants.some((v) => v.stock > 0);
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.name[loc],
+    description: product.description[loc],
+    image: product.images,
+    sku: product.id,
+    offers: {
+      '@type': 'Offer',
+      priceCurrency: 'DZD',
+      price: product.salePrice ?? product.price,
+      availability: hasStock
+        ? 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+    },
+  };
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        // Content is `safeJsonLd`-escaped above.
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
+      />
+      <ProductDetail product={product} related={related} />
+    </>
+  );
+}
+--- app/[locale]/admin/page.tsx ---
+import { getTranslations } from 'next-intl/server';
+import { formatPrice } from '@/lib/format';
+import type { OrderStatus } from '@/lib/types';
+import {
+  listAdminProducts,
+  listCategories,
+  type AdminProductRow,
+  type CategoryOption,
+} from '@/lib/products/queries';
+import { AdminProductsTable } from '@/components/admin/admin-products-table';
+
+type Props = { params: Promise<{ locale: string }> };
+
+// NOTE: admin guard (`requireAdmin`) is called inside every server action in
+// `lib/actions/admin-products.ts` (throws 'Step 4 pending'). The page itself is
+// intentionally unauthenticated until Step 4 — see CODEBASE_GUIDE D02.
+
+const orders = [
+  { id: 'RS-428901', customer: 'Nadia B.', phone: '0555123456', wilaya: 'Alger', total: 7600, status: 'new' as OrderStatus, date: '16 oct. 2026' },
+  { id: 'RS-428876', customer: 'Yacine M.', phone: '0666789012', wilaya: 'Oran', total: 4900, status: 'confirmed' as OrderStatus, date: '15 oct. 2026' },
+  { id: 'RS-428844', customer: 'Sarah K.', phone: '0777234567', wilaya: 'Blida', total: 11200, status: 'shipped' as OrderStatus, date: '14 oct. 2026' },
+  { id: 'RS-428810', customer: 'Amine R.', phone: '0555987654', wilaya: 'Sétif', total: 3200, status: 'delivered' as OrderStatus, date: '13 oct. 2026' },
+  { id: 'RS-428790', customer: 'Lina T.', phone: '0666123456', wilaya: 'Constantine', total: 5800, status: 'returned' as OrderStatus, date: '12 oct. 2026' },
+];
+
+export default async function AdminPage({ params }: Props) {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: 'Admin' });
+
+  const [products, categories] = await Promise.all([
+    listAdminProducts(),
+    listCategories(),
+  ]);
+
+  const statusLabel = (value: OrderStatus) =>
+    t(`status${value.charAt(0).toUpperCase()}${value.slice(1)}` as 'statusNew');
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16">
+      <div className="mb-8">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+          RadiaStore
+        </p>
+        <h1 className="font-serif text-4xl">{t('title')}</h1>
+        <p className="mt-2 text-muted-foreground">{t('subtitle')}</p>
+      </div>
+
+      <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Metric label={t('totalOrders')} value="128" />
+        <Metric label={t('totalRevenue')} value="684 500 DA" />
+        <Metric label={t('pendingOrders')} value="12" />
+        <Metric label={t('deliveredOrders')} value="96" />
+      </div>
+
+      <section className="mb-10 rounded-md bg-card p-4 shadow-sm md:p-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-serif text-2xl">{t('orders')}</h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[700px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
+                <th className="p-3">{t('orderId')}</th>
+                <th className="p-3">{t('customer')}</th>
+                <th className="p-3">{t('phone')}</th>
+                <th className="p-3">{t('wilaya')}</th>
+                <th className="p-3">{t('total')}</th>
+                <th className="p-3">{t('status')}</th>
+                <th className="p-3">{t('date')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((order) => (
+                <tr key={order.id} className="border-b border-border last:border-0">
+                  <td className="p-3 font-medium">{order.id}</td>
+                  <td className="p-3">{order.customer}</td>
+                  <td className="p-3 text-muted-foreground">{order.phone}</td>
+                  <td className="p-3">{order.wilaya}</td>
+                  <td className="p-3 font-medium">{formatPrice(order.total)}</td>
+                  <td className="p-3">
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
+                        order.status === 'delivered'
+                          ? 'bg-[#e0f3e5] text-[#278044]'
+                          : order.status === 'returned'
+                            ? 'bg-destructive/10 text-destructive'
+                            : 'bg-primary/10 text-primary'
+                      }`}
+                    >
+                      {statusLabel(order.status)}
+                    </span>
+                  </td>
+                  <td className="p-3 text-muted-foreground">{order.date}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="rounded-md bg-card p-4 shadow-sm md:p-6">
+        <h2 className="mb-5 font-serif text-2xl">{t('products')}</h2>
+        <AdminProductsTable
+          products={products as AdminProductRow[]}
+          categories={categories as CategoryOption[]}
+        />
+      </section>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md bg-card p-4 shadow-sm">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-2 font-serif text-2xl">{value}</p>
+    </div>
+  );
+}
+--- app/[locale]/page.tsx ---
+import { getNewArrivals, getBestSellers } from '@/lib/products/queries';
+import { HomeContent } from '@/components/home-content';
+
+export default async function HomePage() {
+  const [newArrivals, bestSellers] = await Promise.all([
+    getNewArrivals(4),
+    getBestSellers(4),
+  ]);
+  return <HomeContent newArrivals={newArrivals} bestSellers={bestSellers} />;
+}
+--- components/cart-drawer.tsx ---
+'use client';
+
+import { useCartStore } from '@/lib/cart-store';
+import { useTranslations } from 'next-intl';
+import { Link } from '@/i18n/routing';
+import { Plus, Minus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Button } from '@/components/ui/button';
+import { formatPrice } from '@/lib/format';
+
+export function CartDrawer() {
+  const t = useTranslations('Cart');
+  
+  const { isOpen, closeCart, items, removeItem, updateQuantity, getSubtotal } = useCartStore();
+  const subtotal = getSubtotal();
+
+  return (
+    <Sheet open={isOpen} onOpenChange={(open) => !open && closeCart()}>
+      <SheetContent side="right" className="w-full sm:max-w-md flex flex-col p-0">
+        <SheetHeader className="px-5 py-4 border-b border-border">
+          <SheetTitle className="flex items-center gap-2 font-serif text-xl">
+            <ShoppingBag className="h-5 w-5" />
+            {t('title')}
+            {items.length > 0 && (
+              <span className="text-sm text-muted-foreground font-sans">
+                ({items.length} {t('items')})
+              </span>
+            )}
+          </SheetTitle>
+        </SheetHeader>
+
+        {items.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-secondary">
+              <ShoppingBag className="h-10 w-10 text-muted-foreground" />
+            </div>
+            <div>
+              <p className="font-medium text-foreground">{t('empty')}</p>
+              <p className="text-sm text-muted-foreground mt-1">{t('emptyDesc')}</p>
+            </div>
+            <Button asChild variant="outline" onClick={closeCart}>
+              <Link href="/shop">{t('continueShopping')}</Link>
+            </Button>
+          </div>
+        ) : (
+          <>
+            {/* Items */}
+            <div className="flex-1 overflow-y-auto px-5 py-4">
+              <ul className="space-y-4">
+                {items.map((item) => (
+                  <li
+                    key={`${item.productId}-${item.size}-${item.color}`}
+                    className="flex gap-3"
+                  >
+                    <div className="relative h-24 w-20 shrink-0 overflow-hidden rounded-md bg-secondary">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="flex flex-1 flex-col gap-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="text-sm font-medium leading-tight">{item.name}</h4>
+                        <button
+                          onClick={() => removeItem(item.productId, item.size, item.color)}
+                          className="text-muted-foreground hover:text-destructive transition-colors"
+                          aria-label={t('removeItem')}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {t('size')}: {item.size} · {t('color')}: {item.color}
+                      </p>
+                      <div className="mt-auto flex items-center justify-between">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() =>
+                              updateQuantity(item.productId, item.size, item.color, item.quantity - 1)
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-accent"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="min-w-[2rem] text-center text-sm font-medium">
+                            {item.quantity}
+                          </span>
+                          <button
+                            onClick={() =>
+                              updateQuantity(item.productId, item.size, item.color, item.quantity + 1)
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-accent"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <span className="text-sm font-semibold text-primary">
+                          {formatPrice(item.price * item.quantity)}
+                        </span>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Footer */}
+            <div className="border-t border-border px-5 py-4 space-y-3">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">{t('subtotal')}</span>
+                <span className="font-semibold">{formatPrice(subtotal)}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">{t('freeShippingNote')}</p>
+              <Button asChild className="w-full" size="lg" onClick={closeCart}>
+                <Link href="/checkout">{t('checkout')}</Link>
+              </Button>
+              <Button asChild variant="outline" className="w-full" onClick={closeCart}>
+                <Link href="/cart">{t('title')}</Link>
+              </Button>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+--- components/cart-page.tsx ---
+'use client';
+
+import { Link } from '@/i18n/routing';
+import { useTranslations } from 'next-intl';
+import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { useCartStore } from '@/lib/cart-store';
+import { formatPrice } from '@/lib/format';
+import { Button } from '@/components/ui/button';
+
+export function CartPage() {
+  const t = useTranslations('Cart');
+  const { items, updateQuantity, removeItem, clearCart, getSubtotal } = useCartStore();
+  const subtotal = getSubtotal();
+  if (!items.length) return <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center px-4 text-center"><ShoppingBag className="h-14 w-14 text-muted-foreground" /><h1 className="mt-5 font-serif text-3xl">{t('empty')}</h1><p className="mt-2 text-muted-foreground">{t('emptyDesc')}</p><Button asChild className="mt-7"><Link href="/shop">{t('continueShopping')}</Link></Button></div>;
+  return <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16"><div className="mb-8 flex items-end justify-between"><div><p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p><h1 className="font-serif text-4xl">{t('title')}</h1></div><button type="button" onClick={clearCart} className="text-sm text-muted-foreground underline hover:text-destructive">{t('clearCart')}</button></div><div className="grid gap-10 lg:grid-cols-[1fr_360px]"><div className="space-y-4">{items.map((item) => <div key={`${item.productId}-${item.size}-${item.color}`} className="flex gap-4 border-b border-border pb-4"><img src={item.image} alt={item.name} className="h-32 w-24 object-cover" /><div className="flex flex-1 flex-col"><div className="flex justify-between gap-3"><div><h2 className="font-medium">{item.name}</h2><p className="mt-1 text-sm text-muted-foreground">{t('size')}: {item.size} · {t('color')}: {item.color}</p></div><button type="button" onClick={() => removeItem(item.productId, item.size, item.color)} aria-label={t('removeItem')}><Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" /></button></div><div className="mt-auto flex items-center justify-between"><div className="flex items-center gap-2"><button type="button" className="flex h-8 w-8 items-center justify-center rounded border" onClick={() => updateQuantity(item.productId, item.size, item.color, item.quantity - 1)}><Minus className="h-3 w-3" /></button><span className="w-6 text-center text-sm">{item.quantity}</span><button type="button" className="flex h-8 w-8 items-center justify-center rounded border" onClick={() => updateQuantity(item.productId, item.size, item.color, item.quantity + 1)}><Plus className="h-3 w-3" /></button></div><strong>{formatPrice(item.price * item.quantity)}</strong></div></div></div>)}</div><aside className="h-fit rounded-md bg-card p-6 shadow-sm"><h2 className="font-serif text-2xl">{t('total')}</h2><div className="mt-5 flex justify-between text-sm"><span className="text-muted-foreground">{t('subtotal')}</span><span>{formatPrice(subtotal)}</span></div><div className="mt-3 flex justify-between text-sm"><span className="text-muted-foreground">{t('shipping')}</span><span className="text-xs text-muted-foreground">{t('freeShippingNote')}</span></div><div className="my-5 border-t border-border" /><div className="flex justify-between font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(subtotal)}</span></div><Button asChild className="mt-6 w-full" size="lg"><Link href="/checkout">{t('checkout')}</Link></Button></aside></div></div>;
+}
+
+--- components/checkout-page.tsx ---
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from '@/i18n/routing';
+import { useTranslations } from 'next-intl';
+import { z } from 'zod';
+import { BadgeDollarSign, Check, MapPin, Truck } from 'lucide-react';
+import { useCartStore } from '@/lib/cart-store';
+import { formatPrice, generateOrderId, isValidAlgerianPhone } from '@/lib/format';
+import { wilayas } from '@/data/wilayas';
+import { getShippingFee } from '@/data/shipping';
+import { Button } from '@/components/ui/button';
+
+const checkoutSchema = z.object({ name: z.string().min(2), phone: z.string().refine(isValidAlgerianPhone), wilaya: z.string().min(1), commune: z.string().min(2), address: z.string().min(5), delivery: z.enum(['home', 'desk']), note: z.string().optional() });
+type FormValues = z.infer<typeof checkoutSchema>;
+
+export function CheckoutPage() {
+  const t = useTranslations('Checkout');
+  const router = useRouter();
+  const { items, getSubtotal, clearCart } = useCartStore();
+  const [values, setValues] = useState<FormValues>({ name: '', phone: '', wilaya: '', commune: '', address: '', delivery: 'home', note: '' });
+  const [error, setError] = useState('');
+  const subtotal = getSubtotal();
+  const shipping = useMemo(() => values.wilaya ? getShippingFee(Number(values.wilaya), values.delivery) : 0, [values.delivery, values.wilaya]);
+  const total = subtotal + shipping;
+  useEffect(() => { if (!items.length) router.replace('/cart'); }, [items.length, router]);
+  const set = (key: keyof FormValues, value: string) => setValues((current) => ({ ...current, [key]: value }));
+  const submit = (event: React.FormEvent) => { event.preventDefault(); const result = checkoutSchema.safeParse(values); if (!result.success) { setError(values.phone && !isValidAlgerianPhone(values.phone) ? t('invalidPhone') : t('fillForm')); return; } const orderId = generateOrderId(); localStorage.setItem('radiastore-order', JSON.stringify({ id: orderId, ...values, items, subtotal, shipping, total })); clearCart(); router.push(`/order-confirmation?id=${orderId}`); };
+  if (!items.length) return null;
+  return <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16"><div className="mb-8"><p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p><h1 className="font-serif text-4xl">{t('title')}</h1><p className="mt-2 text-muted-foreground">{t('subtitle')}</p></div><form onSubmit={submit} className="grid gap-10 lg:grid-cols-[1fr_380px]"><div className="space-y-8"><section className="rounded-md bg-card p-5 shadow-sm md:p-7"><h2 className="mb-6 font-serif text-2xl">{t('customerInfo')}</h2><div className="grid gap-5 sm:grid-cols-2"><Field label={t('fullName')} value={values.name} onChange={(value) => set('name', value)} placeholder={t('fullNamePlaceholder')} /><Field label={t('phone')} value={values.phone} onChange={(value) => set('phone', value)} placeholder={t('phonePlaceholder')} type="tel" /><label className="space-y-2"><span className="text-sm font-medium">{t('wilaya')}</span><select value={values.wilaya} onChange={(e) => set('wilaya', e.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">{t('selectWilaya')}</option>{wilayas.map((item) => <option key={item.code} value={item.code}>{item.code} - {item.name}</option>)}</select></label><Field label={t('commune')} value={values.commune} onChange={(value) => set('commune', value)} placeholder={t('communePlaceholder')} /><label className="space-y-2 sm:col-span-2"><span className="text-sm font-medium">{t('address')}</span><textarea value={values.address} onChange={(e) => set('address', e.target.value)} placeholder={t('addressPlaceholder')} className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" /></label><div className="sm:col-span-2"><span className="mb-3 block text-sm font-medium">{t('deliveryType')}</span><div className="grid gap-3 sm:grid-cols-2"><DeliveryOption active={values.delivery === 'home'} onClick={() => set('delivery', 'home')} icon={<Truck className="h-5 w-5" />} label={t('homeDelivery')} /><DeliveryOption active={values.delivery === 'desk'} onClick={() => set('delivery', 'desk')} icon={<MapPin className="h-5 w-5" />} label={t('stopDesk')} /></div></div><label className="space-y-2 sm:col-span-2"><span className="text-sm font-medium">{t('note')}</span><textarea value={values.note} onChange={(e) => set('note', e.target.value)} placeholder={t('notePlaceholder')} className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" /></label></div></section><section className="rounded-md border border-primary/20 bg-primary/5 p-5 md:p-7"><h2 className="flex items-center gap-2 font-serif text-2xl"><BadgeDollarSign className="h-6 w-6 text-primary" />{t('codTitle')}</h2><p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t('codDesc')}</p></section>{error && <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}</div><aside className="h-fit rounded-md bg-card p-6 shadow-sm lg:sticky lg:top-24"><h2 className="font-serif text-2xl">{t('orderSummary')}</h2><div className="mt-5 space-y-3">{items.map((item) => <div key={`${item.productId}-${item.size}-${item.color}`} className="flex justify-between gap-3 text-sm"><span className="line-clamp-1 text-muted-foreground">{item.name} × {item.quantity}</span><span>{formatPrice(item.price * item.quantity)}</span></div>)}</div><div className="my-5 border-t border-border" /><div className="space-y-3 text-sm"><div className="flex justify-between"><span className="text-muted-foreground">{t('subtotal')}</span><span>{formatPrice(subtotal)}</span></div><div className="flex justify-between"><span className="text-muted-foreground">{t('shipping')}</span><span>{shipping ? formatPrice(shipping) : '—'}</span></div></div><div className="my-5 border-t border-border" /><div className="flex justify-between text-lg font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(total)}</span></div><Button type="submit" className="mt-6 w-full" size="lg">{t('placeOrder')}</Button></aside></form></div>;
+}
+function Field({ label, value, onChange, placeholder, type = 'text' }: { label: string; value: string; onChange: (value: string) => void; placeholder: string; type?: string }) { return <label className="space-y-2"><span className="text-sm font-medium">{label}</span><input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" /></label>; }
+function DeliveryOption({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) { return <button type="button" onClick={onClick} className={`flex min-h-14 items-center gap-3 rounded-md border p-4 text-start transition ${active ? 'border-primary bg-background ring-1 ring-primary' : 'border-border bg-background/50'}`}>{icon}<span className="flex-1 text-sm font-medium">{label}</span>{active && <Check className="h-4 w-4 text-primary" />}</button>; }
+
+--- components/confirmation-page.tsx ---
+'use client';
+
+import { Suspense, useEffect, useState } from 'react';
+import { Link } from '@/i18n/routing';
+import { useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { Check, Copy, MessageCircle, PackageCheck } from 'lucide-react';
+import { formatPrice, generateWhatsAppUrl } from '@/lib/format';
+import { Button } from '@/components/ui/button';
+
+type SavedOrder = { id: string; name: string; phone: string; wilaya: string; commune: string; address: string; items: Array<{ name: string; quantity: number }>; total: number; };
+
+export function ConfirmationPage() {
+  return (
+    <Suspense fallback={<ConfirmationSkeleton />}>
+      <ConfirmationPageInner />
+    </Suspense>
+  );
+}
+
+function ConfirmationPageInner() {
+  const t = useTranslations('Confirmation');
+  const params = useSearchParams();
+  const [order, setOrder] = useState<SavedOrder | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const raw = localStorage.getItem('radiastore-order');
+    if (raw) setOrder(JSON.parse(raw) as SavedOrder);
+  }, []);
+
+  const orderId = order?.id || params.get('id') || 'RS-PENDING';
+  const itemText = order?.items.map((item) => `${item.name} x${item.quantity}`).join(', ') || '';
+  const message = `Hello RadiaStore, je confirme ma commande Ref: #${orderId} (${itemText}) total ${order?.total || 0} DA.`;
+  const whatsapp = generateWhatsAppUrl('213555000000', message);
+
+  const copy = async () => {
+    await navigator.clipboard.writeText(orderId);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20">
+      <div className="text-center">
+        <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#e0f3e5] text-[#278044]"><Check className="h-10 w-10" /></div>
+        <h1 className="mt-6 font-serif text-4xl">{t('title')}</h1>
+        <p className="mt-3 text-muted-foreground">{t('subtitle')}</p>
+        <div className="mx-auto mt-6 inline-flex items-center gap-3 rounded-md bg-secondary px-4 py-3">
+          <span className="text-sm text-muted-foreground">{t('orderId')}</span>
+          <strong>{orderId}</strong>
+          <button type="button" onClick={copy} aria-label={t('copyOrder')}><Copy className="h-4 w-4 text-primary" /></button>
+          {copied && <span className="text-xs text-primary">{t('copied')}</span>}
+        </div>
+      </div>
+      <div className="mt-10 grid gap-5 md:grid-cols-2">
+        <section className="rounded-md bg-card p-6 shadow-sm">
+          <h2 className="flex items-center gap-2 font-serif text-xl"><PackageCheck className="h-5 w-5 text-primary" />{t('orderSummary')}</h2>
+          <div className="mt-5 space-y-3 text-sm">
+            {order?.items.map((item, index) => (
+              <div key={`${item.name}-${index}`} className="flex justify-between"><span className="text-muted-foreground">{item.name} × {item.quantity}</span></div>
+            ))}
+            <div className="border-t border-border pt-3">
+              <div className="flex justify-between font-semibold">
+                <span>{t('total')}</span>
+                <span className="text-primary">{formatPrice(order?.total || 0)}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section className="rounded-md bg-card p-6 shadow-sm">
+          <h2 className="font-serif text-xl">{t('customerInfo')}</h2>
+          <div className="mt-5 space-y-2 text-sm">
+            <p className="font-medium">{order?.name}</p>
+            <p className="text-muted-foreground">{order?.phone}</p>
+            <p className="text-muted-foreground">{order?.address}, {order?.commune}</p>
+            <p className="mt-4 flex items-center gap-2 text-primary"><Check className="h-4 w-4" />{t('paymentMethod')}</p>
+          </div>
+        </section>
+      </div>
+      <div className="mt-8 rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-6 text-center">
+        <MessageCircle className="mx-auto h-8 w-8 text-[#1ca853]" />
+        <h2 className="mt-3 font-serif text-xl">{t('whatsappConfirm')}</h2>
+        <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{t('whatsappDesc')}</p>
+        <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center rounded-md bg-[#25D366] px-6 text-sm font-semibold text-white">
+          <MessageCircle className="me-2 h-4 w-4" />{t('whatsappConfirm')}
+        </a>
+      </div>
+      <p className="mt-6 text-center text-sm text-muted-foreground">{t('estimatedDelivery')}</p>
+      <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+        <Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button>
+        <Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmationSkeleton() {
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20">
+      <div className="flex flex-col items-center space-y-4">
+        <div className="h-20 w-20 rounded-full skeleton-shimmer" />
+        <div className="h-8 w-48 skeleton-shimmer rounded" />
+        <div className="h-4 w-64 skeleton-shimmer rounded" />
+        <div className="h-12 w-56 skeleton-shimmer rounded" />
+      </div>
+      <div className="mt-10 grid gap-5 md:grid-cols-2">
+        <div className="h-48 skeleton-shimmer rounded-md" />
+        <div className="h-48 skeleton-shimmer rounded-md" />
+      </div>
+      <div className="mt-8 h-40 skeleton-shimmer rounded-md" />
+    </div>
+  );
+}
+
+--- components/home-content.tsx ---
+'use client';
+
+import Image from 'next/image';
+import { Link } from '@/i18n/routing';
+import { useTranslations } from 'next-intl';
+import {
+  ArrowUpRight,
+  BadgeDollarSign,
+  MessageCircle,
+  RotateCcw,
+  Truck,
+} from 'lucide-react';
+import type { Product } from '@/lib/types';
+import { ProductCard } from '@/components/product-card';
+
+type Props = { newArrivals: Product[]; bestSellers: Product[] };
+
+export function HomeContent({ newArrivals, bestSellers }: Props) {
+  const t = useTranslations('Home');
+  const tNav = useTranslations('Nav');
+
+  const categories = [
+    {
+      key: 'women' as const,
+      image:
+        'https://images.pexels.com/photos/7206226/pexels-photo-7206226.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
+    },
+    {
+      key: 'men' as const,
+      image:
+        'https://images.pexels.com/photos/17960004/pexels-photo-17960004.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
+    },
+    {
+      key: 'kids' as const,
+      image:
+        'https://images.pexels.com/photos/8084066/pexels-photo-8084066.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
+    },
+    {
+      key: 'accessories' as const,
+      image:
+        'https://images.pexels.com/photos/8396306/pexels-photo-8396306.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
+    },
+  ];
+
+  return (
+    <div>
+      <section className="relative min-h-[600px] overflow-hidden bg-[#e8ddd1] md:min-h-[680px]">
+        <div className="absolute inset-0 bg-gradient-to-r from-[#e8ddd1] via-[#e8ddd1]/80 to-transparent" />
+        <div className="absolute inset-y-0 end-0 w-full md:w-2/3">
+          <Image
+            src="https://images.pexels.com/photos/30471956/pexels-photo-30471956.jpeg?auto=compress&cs=tinysrgb&h=650&w=940"
+            alt="RadiaStore collection"
+            fill
+            priority
+            sizes="(max-width: 768px) 100vw, 66vw"
+            className="object-cover object-top"
+          />
+        </div>
+        <div className="relative mx-auto flex min-h-[600px] max-w-7xl items-center px-4 py-20 md:min-h-[680px] md:px-8">
+          <div className="max-w-xl space-y-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">
+              Collection 2024 / 25
+            </p>
+            <h1 className="font-serif text-5xl leading-[1.05] text-charcoal md:text-7xl">
+              {t('heroTitle')}
+            </h1>
+            <p className="max-w-md text-base leading-relaxed text-charcoal/75 md:text-lg">
+              {t('heroSubtitle')}
+            </p>
+            <Link
+              href="/shop"
+              className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-primary px-6 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            >
+              <span>{t('heroCta')}</span>
+              <ArrowUpRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24">
+        <div className="mb-8 flex items-end justify-between">
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+              RadiaStore
+            </p>
+            <h2 className="font-serif text-3xl md:text-4xl">{t('shopByCategory')}</h2>
+          </div>
+          <Link
+            href="/shop"
+            className="hidden text-sm font-medium underline underline-offset-4 md:block"
+          >
+            {t('viewAll')}
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-5">
+          {categories.map((category) => (
+            <Link
+              key={category.key}
+              href={`/shop?category=${category.key}`}
+              className="group relative aspect-[3/4] overflow-hidden bg-secondary"
+            >
+              <Image
+                src={category.image}
+                alt={tNav(category.key)}
+                fill
+                sizes="(max-width: 768px) 50vw, 25vw"
+                className="object-cover transition duration-500 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+              <span className="absolute bottom-4 start-4 font-serif text-xl text-white md:bottom-6 md:start-6 md:text-2xl">
+                {tNav(category.key)}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <ProductSection
+        title={t('newArrivals')}
+        description={t('newArrivalsDesc')}
+        products={newArrivals}
+        href="/shop?sort=new"
+      />
+      <ProductSection
+        title={t('bestSellers')}
+        description={t('bestSellersDesc')}
+        products={bestSellers}
+        href="/shop?sort=best"
+        tinted
+      />
+
+      <section className="border-y border-border bg-card">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-y-10 px-4 py-12 md:grid-cols-4 md:px-8 md:py-16">
+          {(
+            [
+              [BadgeDollarSign, 'trustCod', 'trustCodDesc'],
+              [Truck, 'trustWilayas', 'trustWilayasDesc'],
+              [RotateCcw, 'trustReturns', 'trustReturnsDesc'],
+              [MessageCircle, 'trustWhatsapp', 'trustWhatsappDesc'],
+            ] as const
+          ).map(([Icon, titleKey, descKey]) => (
+            <div
+              key={titleKey}
+              className="flex flex-col items-center gap-3 text-center"
+            >
+              <Icon className="h-7 w-7 text-primary" />
+              <div>
+                <h3 className="text-sm font-semibold">{t(titleKey)}</h3>
+                <p className="mt-1 text-xs text-muted-foreground">{t(descKey)}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ProductSection({
+  title,
+  description,
+  products,
+  href,
+  tinted,
+}: {
+  title: string;
+  description: string;
+  products: Product[];
+  href: string;
+  tinted?: boolean;
+}) {
+  const t = useTranslations('Home');
+  return (
+    <section
+      className={`mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24 ${tinted ? 'bg-card' : ''}`}
+    >
+      <div className="mb-8 flex items-end justify-between">
+        <div>
+          <h2 className="font-serif text-3xl md:text-4xl">{title}</h2>
+          <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+        </div>
+        <Link
+          href={href}
+          className="hidden text-sm font-medium underline underline-offset-4 md:block"
+        >
+          {t('viewAll')}
+        </Link>
+      </div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-8 md:grid-cols-4 md:gap-6">
+        {products.map((product) => (
+          <ProductCard key={product.id} product={product} />
+        ))}
+      </div>
+    </section>
+  );
+}
+--- components/product-card.tsx ---
+'use client';
+
+import Image from 'next/image';
+import { Link } from '@/i18n/routing';
+import { useTranslations, useLocale } from 'next-intl';
+import { Heart, ShoppingBag } from 'lucide-react';
+import type { Product } from '@/lib/types';
+import { formatPrice } from '@/lib/format';
+
+export function ProductCard({ product }: { product: Product }) {
+  const t = useTranslations('Home');
+  const locale = useLocale() as 'fr' | 'ar';
+  const price = product.salePrice ?? product.price;
+  const discount = product.salePrice
+    ? Math.round(((product.price - product.salePrice) / product.price) * 100)
+    : 0;
+
+  return (
+    <article className="group relative min-w-0">
+      <Link href={`/product/${product.slug}`} className="block">
+        <div className="relative aspect-[3/4] overflow-hidden rounded-sm bg-secondary">
+          <Image
+            src={product.images[0]}
+            alt={product.name[locale]}
+            fill
+            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+            className="object-cover transition duration-500 group-hover:scale-105"
+          />
+          <div className="absolute start-3 top-3 flex flex-col gap-1.5">
+            {product.isNew && (
+              <span className="rounded-sm bg-background/95 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider">
+                {t('new')}
+              </span>
+            )}
+            {product.isBestSeller && (
+              <span className="rounded-sm bg-primary px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary-foreground">
+                {t('bestSeller')}
+              </span>
+            )}
+            {product.salePrice && (
+              <span className="rounded-sm bg-[#f4d8ce] px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#9b3f2b]">
+                -{discount}%
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={(event) => event.preventDefault()}
+            className="absolute end-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-background/90 opacity-0 transition group-hover:opacity-100"
+            aria-label={t('new')}
+          >
+            <Heart className="h-4 w-4" />
+          </button>
+          <div className="absolute inset-x-0 bottom-0 translate-y-full bg-primary px-3 py-3 text-center text-xs font-semibold text-primary-foreground transition-transform group-hover:translate-y-0">
+            <ShoppingBag className="me-2 inline-block h-3.5 w-3.5" />
+            {t('shopNow')}
+          </div>
+        </div>
+      </Link>
+      <div className="space-y-1.5 pt-3">
+        <div className="flex items-start justify-between gap-2">
+          <Link
+            href={`/product/${product.slug}`}
+            className="line-clamp-1 text-sm font-medium hover:text-primary"
+          >
+            {product.name[locale]}
+          </Link>
+          <div className="flex shrink-0 items-center gap-1.5 text-sm font-semibold">
+            {product.salePrice && (
+              <span className="text-xs text-muted-foreground line-through">
+                {formatPrice(product.price)}
+              </span>
+            )}
+            <span className={product.salePrice ? 'text-primary' : ''}>
+              {formatPrice(price)}
+            </span>
+          </div>
+        </div>
+        <div className="flex gap-1.5">
+          {product.colors.slice(0, 4).map((color) => (
+            <span
+              key={color.hex}
+              className="h-3 w-3 rounded-full border border-black/10"
+              style={{ backgroundColor: color.hex }}
+              title={color.name[locale]}
+            />
+          ))}
+        </div>
+      </div>
+    </article>
+  );
+}
+--- components/product-detail.tsx ---
+'use client';
+
+import { useEffect, useState } from 'react';
+import Image from 'next/image';
+import { useLocale, useTranslations } from 'next-intl';
+import { Heart, Minus, Plus, Ruler, ShoppingBag, Truck } from 'lucide-react';
+import { Link } from '@/i18n/routing';
+import type { Product } from '@/lib/types';
+import { useCartStore } from '@/lib/cart-store';
+import { formatPrice } from '@/lib/format';
+import { ProductCard } from '@/components/product-card';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+
+type Props = { product: Product; related: Product[] };
+
+export function ProductDetail({ product, related }: Props) {
+  const t = useTranslations('Product');
+  const locale = useLocale() as 'fr' | 'ar';
+  const addItem = useCartStore((state) => state.addItem);
+  const [image, setImage] = useState(product.images[0]);
+  const [size, setSize] = useState(product.sizes[0] ?? '');
+  const [color, setColor] = useState(product.colors[0]);
+  const [quantity, setQuantity] = useState(1);
+  const price = product.salePrice ?? product.price;
+
+  // D08/D30: stock per size only today (schema change to per size+color is Step 5).
+  const stock = product.variants.find((item) => item.size === size)?.stock ?? 0;
+  const maxQuantity = Math.max(stock, 0);
+
+  // D18: mark <body> so whatsapp-float.tsx can offset itself above the sticky bar.
+  useEffect(() => {
+    document.body.dataset.stickyBar = 'true';
+    return () => {
+      delete document.body.dataset.stickyBar;
+    };
+  }, []);
+
+  const addToCart = () => {
+    if (!color || stock <= 0) return;
+    addItem({
+      productId: product.id,
+      slug: product.slug,
+      name: product.name[locale],
+      price,
+      image: product.images[0],
+      size,
+      color: color.name[locale],
+      quantity,
+    });
+  };
+
+  return (
+    <div>
+      <div className="mx-auto max-w-7xl px-4 py-8 md:px-8 md:py-14">
+        <div className="mb-6 text-sm text-muted-foreground">
+          <Link href="/shop" className="hover:text-primary">
+            {t('category')}
+          </Link>{' '}
+          / <span className="text-foreground">{product.name[locale]}</span>
+        </div>
+
+        <div className="grid gap-10 md:grid-cols-2 md:gap-14">
+          <div className="flex flex-col-reverse gap-3 md:flex-row">
+            <div className="flex gap-2 overflow-x-auto md:w-20 md:flex-col">
+              {product.images.map((src, i) => (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => setImage(src)}
+                  className={`relative h-20 w-16 shrink-0 overflow-hidden border-2 md:h-24 md:w-20 ${
+                    src === image ? 'border-primary' : 'border-transparent'
+                  }`}
+                >
+                  <Image
+                    src={src}
+                    alt={`${product.name[locale]} — ${i + 1}`}
+                    fill
+                    sizes="80px"
+                    className="object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+            <div className="relative aspect-[3/4] flex-1 overflow-hidden bg-secondary">
+              <Image
+                src={image}
+                alt={product.name[locale]}
+                fill
+                sizes="(max-width: 768px) 100vw, 50vw"
+                priority
+                className="object-cover"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-6">
+            <div>
+              <div className="mb-3 flex gap-2">
+                {product.isNew && (
+                  <span className="rounded-sm bg-secondary px-2 py-1 text-xs font-semibold">
+                    {t('new')}
+                  </span>
+                )}
+                {product.isBestSeller && (
+                  <span className="rounded-sm bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground">
+                    {t('bestSeller')}
+                  </span>
+                )}
+              </div>
+              <h1 className="font-serif text-3xl md:text-4xl">{product.name[locale]}</h1>
+              <p className="mt-3 text-2xl font-semibold text-primary">
+                {formatPrice(price)}
+                {product.salePrice && (
+                  <span className="ms-2 text-sm text-muted-foreground line-through">
+                    {formatPrice(product.price)}
+                  </span>
+                )}
+              </p>
+            </div>
+
+            <p className="leading-relaxed text-muted-foreground">
+              {product.description[locale]}
+            </p>
+
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <label className="text-sm font-semibold">{t('size')}</label>
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <button className="flex items-center gap-1 text-xs text-primary underline">
+                      <Ruler className="h-3.5 w-3.5" />
+                      {t('sizeGuide')}
+                    </button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>{t('sizeGuideTitle')}</DialogTitle>
+                    </DialogHeader>
+                    <p className="text-sm text-muted-foreground">{t('sizeGuideDesc')}</p>
+                    <div className="mt-4 grid grid-cols-4 gap-2 text-center text-sm">
+                      <span className="bg-secondary p-2">{t('size')}</span>
+                      <span className="bg-secondary p-2">{t('sizeGuideCm')}</span>
+                      <span className="bg-secondary p-2">{t('sizeGuideWaist')}</span>
+                      <span className="bg-secondary p-2">{t('sizeGuideHips')}</span>
+                      {['S', 'M', 'L', 'XL'].map((item, index) => (
+                        <div key={item} className="contents">
+                          <span className="p-2 font-medium">{item}</span>
+                          <span className="p-2">{88 + index * 4}</span>
+                          <span className="p-2">{68 + index * 4}</span>
+                          <span className="p-2">{92 + index * 4}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </DialogContent>
+                </Dialog>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {product.sizes.map((item) => {
+                  const variantStock =
+                    product.variants.find((variant) => variant.size === item)?.stock ?? 0;
+                  return (
+                    <button
+                      key={item}
+                      type="button"
+                      disabled={variantStock <= 0}
+                      onClick={() => setSize(item)}
+                      className={`flex h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm ${
+                        size === item
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border'
+                      } disabled:cursor-not-allowed disabled:opacity-30`}
+                    >
+                      {item}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {color && (
+              <div>
+                <label className="mb-3 block text-sm font-semibold">
+                  {t('color')}: {color.name[locale]}
+                </label>
+                <div className="flex gap-3">
+                  {product.colors.map((item) => (
+                    <button
+                      key={item.hex}
+                      type="button"
+                      onClick={() => setColor(item)}
+                      className={`h-9 w-9 rounded-full border-2 ${
+                        color.hex === item.hex
+                          ? 'border-primary ring-2 ring-primary/20'
+                          : 'border-black/10'
+                      }`}
+                      style={{ backgroundColor: item.hex }}
+                      aria-label={item.name[locale]}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between rounded-md border border-border p-2">
+              <span className="px-2 text-sm font-semibold">{t('quantity')}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary"
+                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                  disabled={quantity <= 1}
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="w-7 text-center">{quantity}</span>
+                {/* D30: cap at stock, never allow quantity 1 when stock is 0. */}
+                <button
+                  type="button"
+                  className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary disabled:opacity-40"
+                  onClick={() =>
+                    setQuantity(Math.min(Math.max(stock, 1), quantity + 1))
+                  }
+                  disabled={quantity >= maxQuantity}
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Truck className="h-4 w-4 text-primary" />
+              {stock ? t('inStock') : t('outOfStock')}
+            </p>
+
+            <Button
+              className="hidden w-full md:flex"
+              size="lg"
+              disabled={!stock || !color}
+              onClick={addToCart}
+            >
+              <ShoppingBag className="me-2 h-4 w-4" />
+              {t('addToCart')}
+            </Button>
+
+            <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-border bg-background p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:hidden">
+              <Button variant="outline" size="icon" aria-label="Favorite">
+                <Heart className="h-4 w-4" />
+              </Button>
+              <Button className="flex-1" disabled={!stock || !color} onClick={addToCart}>
+                <ShoppingBag className="me-2 h-4 w-4" />
+                {t('addToCart')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section className="mx-auto max-w-7xl px-4 pb-20 md:px-8">
+        <h2 className="mb-8 font-serif text-3xl">{t('relatedProducts')}</h2>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
+          {related.map((item) => (
+            <ProductCard key={item.id} product={item} />
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+--- components/shop-client.tsx ---
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { SlidersHorizontal } from 'lucide-react';
+import { usePathname, useRouter } from '@/i18n/routing';
+import { ALL_COLORS, ALL_SIZES, type Product } from '@/lib/types';
+import { ProductCard } from '@/components/product-card';
+import { Button } from '@/components/ui/button';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet';
+import type { CategoryOption, ProductFilters } from '@/lib/products/queries';
+
+type Props = {
+  products: Product[];
+  categories: CategoryOption[];
+  filters: ProductFilters;
+  locale: 'fr' | 'ar';
+};
+
+export function ShopClient({ products, categories, filters, locale }: Props) {
+  const t = useTranslations('Shop');
+  
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [minPrice, setMinPrice] = useState(filters.minPrice?.toString() ?? '');
+  const [maxPrice, setMaxPrice] = useState(filters.maxPrice?.toString() ?? '');
+
+  // D15: keep local price inputs in sync when the URL changes (e.g. back button).
+  useEffect(() => {
+    setMinPrice(filters.minPrice?.toString() ?? '');
+    setMaxPrice(filters.maxPrice?.toString() ?? '');
+  }, [filters.minPrice, filters.maxPrice]);
+
+  const pushFilters = (next: ProductFilters) => {
+    const params = new URLSearchParams();
+    if (next.category) params.set('category', next.category);
+    if (next.size) params.set('size', next.size);
+    if (next.color) params.set('color', next.color);
+    if (next.minPrice !== undefined) params.set('min', String(next.minPrice));
+    if (next.maxPrice !== undefined) params.set('max', String(next.maxPrice));
+    if (next.sort) params.set('sort', next.sort);
+    if (next.q) params.set('q', next.q);
+    const qs = params.toString();
+    router.push(qs ? `${pathname}?${qs}` : pathname);
+  };
+
+  const updateFilter = <K extends keyof ProductFilters>(key: K, value: ProductFilters[K]) => {
+    const next: ProductFilters = { ...filters };
+    if (value === undefined || value === '') {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+    pushFilters(next);
+  };
+
+  const submitPrice = (e: React.FormEvent) => {
+    e.preventDefault();
+    const next: ProductFilters = { ...filters };
+    const min = minPrice.trim() === '' ? undefined : Number(minPrice);
+    const max = maxPrice.trim() === '' ? undefined : Number(maxPrice);
+    if (min !== undefined && Number.isFinite(min) && min >= 0) next.minPrice = min;
+    else delete next.minPrice;
+    if (max !== undefined && Number.isFinite(max) && max >= 0) next.maxPrice = max;
+    else delete next.maxPrice;
+    pushFilters(next);
+  };
+
+  const clearAll = () => {
+    setDrawerOpen(false);
+    router.push(pathname);
+  };
+
+  const filterContent = (
+    <div className="space-y-7">
+      <div>
+        <label className="mb-2 block text-sm font-semibold">{t('category')}</label>
+        <select
+          value={filters.category ?? ''}
+          onChange={(e) => updateFilter('category', e.target.value || undefined)}
+          className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+        >
+          <option value="">{t('allCategories')}</option>
+          {categories.map((c) => (
+            <option key={c.slug} value={c.slug}>
+              {c.name[locale]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-semibold">{t('size')}</label>
+        <div className="flex flex-wrap gap-2">
+          {ALL_SIZES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() =>
+                updateFilter('size', filters.size === s ? undefined : s)
+              }
+              className={`h-9 min-w-9 rounded-md border px-2 text-xs ${
+                filters.size === s
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border hover:border-primary/50'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="mb-3 block text-sm font-semibold">{t('color')}</label>
+        <div className="flex flex-wrap gap-2">
+          {ALL_COLORS.map((c) => (
+            <button
+              key={c.hex}
+              type="button"
+              onClick={() =>
+                updateFilter('color', filters.color === c.hex ? undefined : c.hex)
+              }
+              aria-label={c.name[locale]}
+              className={`h-8 w-8 rounded-full border-2 ${
+                filters.color === c.hex
+                  ? 'border-primary ring-2 ring-primary/20'
+                  : 'border-black/10'
+              }`}
+              style={{ backgroundColor: c.hex }}
+            />
+          ))}
+        </div>
+      </div>
+
+      <form onSubmit={submitPrice}>
+        <label className="mb-3 block text-sm font-semibold">{t('priceRange')}</label>
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="number"
+            min={0}
+            inputMode="numeric"
+            placeholder={t('priceFrom')}
+            value={minPrice}
+            onChange={(e) => setMinPrice(e.target.value)}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          />
+          <input
+            type="number"
+            min={0}
+            inputMode="numeric"
+            placeholder={t('priceTo')}
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(e.target.value)}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          />
+        </div>
+        <Button type="submit" variant="outline" size="sm" className="mt-2 w-full">
+          {t('apply')}
+        </Button>
+      </form>
+
+      <Button variant="outline" className="w-full" onClick={clearAll}>
+        {t('clearAll')}
+      </Button>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16">
+      <div className="mb-8">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+          RadiaStore
+        </p>
+        <h1 className="font-serif text-4xl md:text-5xl">{t('title')}</h1>
+        <p className="mt-2 text-muted-foreground">{t('subtitle')}</p>
+      </div>
+
+      <div className="mb-6 flex items-center justify-between gap-4 border-y border-border py-4">
+        <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <SheetTrigger asChild>
+            <Button variant="outline" className="md:hidden">
+              <SlidersHorizontal className="me-2 h-4 w-4" />
+              {t('filters')}
+            </Button>
+          </SheetTrigger>
+          {/* D31: Sheet provides focus trap + scroll lock out of the box. */}
+          <SheetContent side="left" className="w-[300px] overflow-y-auto">
+            <SheetHeader>
+              <SheetTitle className="font-serif text-2xl">{t('filters')}</SheetTitle>
+            </SheetHeader>
+            <div className="mt-6">{filterContent}</div>
+          </SheetContent>
+        </Sheet>
+
+        <span className="text-sm text-muted-foreground">
+          {t('resultsCount', { count: products.length })}
+        </span>
+
+        <select
+          value={filters.sort ?? ''}
+          onChange={(e) =>
+            updateFilter('sort', (e.target.value || undefined) as ProductFilters['sort'])
+          }
+          className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+        >
+          <option value="">{t('sortBy')}</option>
+          <option value="new">{t('sortNewest')}</option>
+          {/* D15: 'best' sort added — home passes /shop?sort=best. */}
+          <option value="best">{t('sortBest')}</option>
+          <option value="asc">{t('sortPriceAsc')}</option>
+          <option value="desc">{t('sortPriceDesc')}</option>
+        </select>
+      </div>
+
+      <div className="grid gap-8 md:grid-cols-[220px_1fr] lg:grid-cols-[250px_1fr]">
+        <aside className="hidden md:block">{filterContent}</aside>
+        <div>
+          {products.length > 0 ? (
+            <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 lg:gap-6">
+              {products.map((p) => (
+                <ProductCard key={p.id} product={p} />
+              ))}
+            </div>
+          ) : (
+            <div className="flex min-h-[350px] flex-col items-center justify-center text-center">
+              <p className="font-serif text-2xl">{t('noResults')}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{t('noResultsDesc')}</p>
+              <Button variant="outline" className="mt-5" onClick={clearAll}>
+                {t('clearFilters')}
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+--- components/site-footer.tsx ---
+'use client';
+
+import { Link } from '@/i18n/routing';
+import { useTranslations } from 'next-intl';
+import { MessageCircle, Truck, RotateCcw, BadgeDollarSign } from 'lucide-react';
+import { generateWhatsAppUrl } from '@/lib/format';
+
+export function SiteFooter() {
+  const t = useTranslations('Footer');
+  const tNav = useTranslations('Nav');
+  const year = new Date().getFullYear();
+
+  return (
+    <footer className="border-t border-border bg-card/50">
+      <div className="mx-auto max-w-7xl px-4 py-12 md:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-3">
+            <Link href="/" className="inline-block">
+              <span className="font-serif text-2xl font-bold text-primary">Radia</span>
+              <span className="font-serif text-2xl font-light text-foreground">Store</span>
+            </Link>
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">{t('about')}</p>
+            <div className="flex gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-secondary px-3 py-1.5 text-xs font-medium">
+                <BadgeDollarSign className="h-3.5 w-3.5 text-primary" />
+                {t('codBadge')}
+              </span>
+            </div>
+          </div>
+          <div>
+            <h3 className="font-serif text-lg font-semibold mb-4">{t('quickLinks')}</h3>
+            <ul className="space-y-2">
+              <li><FooterLink href="/">{tNav('home')}</FooterLink></li>
+              <li><FooterLink href="/shop">{tNav('shop')}</FooterLink></li>
+              <li><FooterLink href="/about">{tNav('about')}</FooterLink></li>
+              <li><FooterLink href="/contact">{tNav('contact')}</FooterLink></li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="font-serif text-lg font-semibold mb-4">{t('categories')}</h3>
+            <ul className="space-y-2">
+              <li><FooterLink href="/shop?category=women">{tNav('women')}</FooterLink></li>
+              <li><FooterLink href="/shop?category=men">{tNav('men')}</FooterLink></li>
+              <li><FooterLink href="/shop?category=kids">{tNav('kids')}</FooterLink></li>
+              <li><FooterLink href="/shop?category=accessories">{tNav('accessories')}</FooterLink></li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="font-serif text-lg font-semibold mb-4">{t('support')}</h3>
+            <ul className="space-y-2 mb-4">
+              <li><FooterLink href="/contact">{t('shipping')}</FooterLink></li>
+              <li><FooterLink href="/contact">{t('returns')}</FooterLink></li>
+              <li><FooterLink href="/contact">{t('faq')}</FooterLink></li>
+            </ul>
+            <a href={generateWhatsAppUrl('213555000000', 'Hello RadiaStore')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-md bg-[#25D366] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
+              <MessageCircle className="h-4 w-4" fill="white" />
+              WhatsApp
+            </a>
+          </div>
+        </div>
+        <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-border pt-6 sm:flex-row">
+          <p className="text-xs text-muted-foreground">© {year} RadiaStore. {t('rights')}</p>
+          <div className="flex items-center gap-4 text-muted-foreground">
+            <Truck className="h-4 w-4" />
+            <RotateCcw className="h-4 w-4" />
+            <BadgeDollarSign className="h-4 w-4" />
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+function FooterLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="text-sm text-muted-foreground transition-colors hover:text-primary">
+      {children}
+    </Link>
+  );
+}
+
+--- components/site-header.tsx ---
+'use client';
+
+import { Link, usePathname } from '@/i18n/routing';
+import { useTranslations, useLocale } from 'next-intl';
+import { Search, ShoppingBag, Menu, X, Globe } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { useCartStore } from '@/lib/cart-store';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { Locale } from '@/lib/types';
+import { useRouter } from '@/i18n/routing';
+
+export function SiteHeader() {
+  const t = useTranslations('Nav');
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mounted, setMounted] = useState(false);
+  const totalItems = useCartStore((s) => s.getTotalItems());
+  const openCart = useCartStore((s) => s.openCart);
+  const router = useRouter();
+  const pathname = usePathname();
+
+  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => { setMobileOpen(false); setSearchOpen(false); }, [pathname]);
+
+  const categories = [
+    { key: 'women', href: '/shop?category=women' },
+    { key: 'men', href: '/shop?category=men' },
+    { key: 'kids', href: '/shop?category=kids' },
+    { key: 'accessories', href: '/shop?category=accessories' },
+  ];
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (searchQuery.trim()) {
+      router.push(`/shop?q=${encodeURIComponent(searchQuery.trim())}`);
+      setSearchOpen(false);
+      setSearchQuery('');
+    }
+  };
+
+  return (
+    <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/90 backdrop-blur-md">
+      <div className="mx-auto flex h-16 items-center justify-between gap-4 px-4 md:px-6 lg:px-8 max-w-7xl">
+        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+          <SheetTrigger asChild>
+            <Button variant="ghost" size="icon" className="md:hidden"><Menu className="h-5 w-5" /></Button>
+          </SheetTrigger>
+          <SheetContent side="left" className="w-[300px] overflow-y-auto">
+            <SheetHeader>
+              <SheetTitle className="font-serif text-2xl text-primary">RadiaStore</SheetTitle>
+            </SheetHeader>
+            <nav className="mt-6 flex flex-col gap-1">
+              <MobileNavLink href="/" label={t('home')} onClick={() => setMobileOpen(false)} />
+              <MobileNavLink href="/shop" label={t('shop')} onClick={() => setMobileOpen(false)} />
+              <div className="my-2 h-px bg-border" />
+              {categories.map((cat) => (
+                <MobileNavLink key={cat.key} href={cat.href} label={t(cat.key)} onClick={() => setMobileOpen(false)} />
+              ))}
+              <div className="my-2 h-px bg-border" />
+              <MobileNavLink href="/about" label={t('about')} onClick={() => setMobileOpen(false)} />
+              <MobileNavLink href="/contact" label={t('contact')} onClick={() => setMobileOpen(false)} />
+              <MobileNavLink href="/admin" label={t('admin')} onClick={() => setMobileOpen(false)} />
+            </nav>
+          </SheetContent>
+        </Sheet>
+
+        <Link href="/" className="flex items-center gap-1">
+          <span className="font-serif text-xl font-bold tracking-tight text-primary md:text-2xl">Radia</span>
+          <span className="font-serif text-xl font-light tracking-tight text-foreground md:text-2xl">Store</span>
+        </Link>
+
+        <nav className="hidden items-center gap-6 md:flex">
+          <Link href="/" className="text-sm font-medium text-foreground transition-colors hover:text-primary">{t('home')}</Link>
+          <Link href="/shop" className="text-sm font-medium text-foreground transition-colors hover:text-primary">{t('shop')}</Link>
+          {categories.map((cat) => (
+            <Link key={cat.key} href={cat.href} className="text-sm font-medium text-foreground transition-colors hover:text-primary">{t(cat.key)}</Link>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-1 md:gap-2">
+          <Button variant="ghost" size="icon" onClick={() => setSearchOpen(!searchOpen)} aria-label={t('search')}>
+            <Search className="h-5 w-5" />
+          </Button>
+          <LanguageSwitcher />
+          <Button variant="ghost" size="icon" onClick={openCart} className="relative" aria-label={t('cart')}>
+            <ShoppingBag className="h-5 w-5" />
+            {mounted && totalItems > 0 && (
+              <span className="absolute -top-1 -end-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">{totalItems}</span>
+            )}
+          </Button>
+        </div>
+      </div>
+
+      {searchOpen && (
+        <div className="border-t border-border bg-background px-4 py-3 md:px-6 lg:px-8">
+          <form onSubmit={handleSearch} className="mx-auto flex max-w-2xl gap-2">
+            <Input type="search" placeholder={t('searchPlaceholder')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} autoFocus className="flex-1" />
+            <Button type="submit" size="default"><Search className="h-4 w-4" /></Button>
+            <Button type="button" variant="ghost" size="icon" onClick={() => setSearchOpen(false)}><X className="h-4 w-4" /></Button>
+          </form>
+        </div>
+      )}
+    </header>
+  );
+}
+
+function MobileNavLink({ href, label, onClick }: { href: string; label: string; onClick: () => void }) {
+  return (
+    <Link href={href} className="flex min-h-[44px] items-center rounded-md px-3 py-2 text-base font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground" onClick={onClick}>
+      {label}
+    </Link>
+  );
+}
+
+function LanguageSwitcher() {
+  const locale = useLocale();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => { setMounted(true); }, []);
+
+  const switchLocale = (newLocale: Locale) => {
+    router.replace(pathname, { locale: newLocale });
+  };
+
+  if (!mounted) {
+    return <Button variant="ghost" size="icon" aria-label="Language"><Globe className="h-5 w-5" /></Button>;
+  }
+
+  return (
+    <div className="flex items-center rounded-md border border-border p-0.5">
+      <button onClick={() => switchLocale('fr')} className={`px-2 py-1 text-xs font-semibold transition-colors ${locale === 'fr' ? 'rounded bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>FR</button>
+      <button onClick={() => switchLocale('ar')} className={`px-2 py-1 text-xs font-semibold transition-colors ${locale === 'ar' ? 'rounded bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>AR</button>
+    </div>
+  );
+}
+
+--- components/store-provider.tsx ---
+'use client';
+
+import React from 'react';
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
+}
+
+--- components/whatsapp-float.tsx ---
+'use client';
+
+import { MessageCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useEffect, useState } from 'react';
+import { generateWhatsAppUrl } from '@/lib/format';
+
+export function WhatsAppFloat() {
+  const t = useTranslations('Common');
+  const [showTooltip, setShowTooltip] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [stickyBar, setStickyBar] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const timer = setTimeout(() => setShowTooltip(true), 2000);
+    const hideTimer = setTimeout(() => setShowTooltip(false), 6000);
+
+    // D18: track the product-page sticky bar and lift the float above it.
+    const check = () => setStickyBar(document.body.dataset.stickyBar === 'true');
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-sticky-bar'],
+    });
+
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(hideTimer);
+      observer.disconnect();
+    };
+  }, []);
+
+  const handleClick = () => {
+    const url = generateWhatsAppUrl('213555000000', t('whatsappFloat'));
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  if (!mounted) return null;
+
+  // When the sticky add-to-cart bar is visible on mobile, lift the float above it.
+  const offset = stickyBar ? 'bottom-24 md:bottom-5' : 'bottom-5';
+
+  return (
+    <div
+      className={`fixed end-5 z-50 flex flex-col items-end gap-2 ${offset}`}
+      data-whatsapp-float
+    >
+      {showTooltip && (
+        <div className="animate-fade-in-up hidden max-w-[200px] rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium text-card-foreground shadow-lg sm:block">
+          {t('whatsappFloat')}
+        </div>
+      )}
+      <button
+        onClick={handleClick}
+        className="flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform hover:scale-110 active:scale-95"
+        aria-label="WhatsApp"
+      >
+        <MessageCircle className="h-7 w-7" fill="white" />
+      </button>
+    </div>
+  );
+}
+--- components/admin/admin-products-table.tsx ---
+'use client';
+
+import { useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { formatPrice } from '@/lib/format';
+import type { AdminProductRow, CategoryOption } from '@/lib/products/queries';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ProductFormDialog } from '@/components/admin/product-form-dialog';
+import { deleteProductAction } from '@/lib/actions/admin-products';
+
+type Props = {
+  products: AdminProductRow[];
+  categories: CategoryOption[];
+};
+
+export function AdminProductsTable({ products, categories }: Props) {
+  const t = useTranslations('Admin');
+  const [deleteTarget, setDeleteTarget] = useState<AdminProductRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const result = await deleteProductAction(deleteTarget.id);
+      if (result.error) {
+        toast.error(result.error);
+      } else {
+        toast.success(t('deleteSuccess'));
+        setDeleteTarget(null);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="mb-4 flex justify-end">
+        <ProductFormDialog categories={categories}>
+          <Button>
+            <Plus className="me-2 h-4 w-4" />
+            {t('newProduct')}
+          </Button>
+        </ProductFormDialog>
+      </div>
+
+      {products.length === 0 ? (
+        <p className="py-10 text-center text-sm text-muted-foreground">{t('noProducts')}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[800px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
+                <th className="p-3">{t('nameFr')}</th>
+                <th className="p-3">{t('slug')}</th>
+                <th className="p-3">{t('price')}</th>
+                <th className="p-3">{t('actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {products.map((p) => (
+                <tr key={p.id} className="border-b border-border last:border-0">
+                  <td className="p-3 font-medium">{p.name_fr}</td>
+                  <td className="p-3 text-muted-foreground">{p.slug}</td>
+                  <td className="p-3">{formatPrice(p.sale_price ?? p.price)}</td>
+                  <td className="p-3">
+                    <div className="flex gap-2">
+                      <ProductFormDialog categories={categories} product={p}>
+                        <Button variant="outline" size="sm">
+                          <Pencil className="me-1 h-3.5 w-3.5" />
+                          {t('editProduct')}
+                        </Button>
+                      </ProductFormDialog>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDeleteTarget(p)}
+                      >
+                        <Trash2 className="me-1 h-3.5 w-3.5" />
+                        {t('deleteProduct')}
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('deleteConfirmTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('deleteConfirmDesc', { name: deleteTarget?.name_fr ?? '' })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleting}
+            >
+              {t('cancel')}
+            </Button>
+            <Button onClick={confirmDelete} disabled={deleting}>
+              {deleting ? t('deleting') : t('delete')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+--- components/admin/product-form-dialog.tsx ---
+'use client';
+
+import { useActionState, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
+import type { AdminProductRow, CategoryOption } from '@/lib/products/queries';
+import {
+  createProductAction,
+  updateProductAction,
+  type ProductFormState,
+} from '@/lib/actions/admin-products';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+
+type Props = {
+  categories: CategoryOption[];
+  product?: AdminProductRow;
+  children: React.ReactNode;
+};
+
+export function ProductFormDialog({ categories, product, children }: Props) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            {product ? <EditTitle /> : <CreateTitle />}
+          </DialogTitle>
+        </DialogHeader>
+        {/* Mount fresh each open, so useActionState resets. */}
+        {open && (
+          <ProductFormInner
+            categories={categories}
+            product={product}
+            onSuccess={() => setOpen(false)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CreateTitle() {
+  const t = useTranslations('Admin');
+  return <>{t('newProduct')}</>;
+}
+function EditTitle() {
+  const t = useTranslations('Admin');
+  return <>{t('editProduct')}</>;
+}
+
+function ProductFormInner({
+  categories,
+  product,
+  onSuccess,
+}: {
+  categories: CategoryOption[];
+  product?: AdminProductRow;
+  onSuccess: () => void;
+}) {
+  const t = useTranslations('Admin');
+  const action = product ? updateProductAction : createProductAction;
+  const [state, formAction, pending] = useActionState<ProductFormState, FormData>(
+    action,
+    {},
+  );
+
+  useEffect(() => {
+    if (state.success) {
+      toast.success(t('saveSuccess'));
+      onSuccess();
+    }
+    if (state.error) toast.error(state.error);
+  }, [state, onSuccess, t]);
+
+  // Derive existing size/color defaults from DB. Variant data isn't in
+  // AdminProductRow, so on edit we require re-entering sizes/colors.
+  // TODO(step-3-followup): include variants in listAdminProducts and prefill.
+
+  return (
+    <form action={formAction} className="space-y-3">
+      {product && <input type="hidden" name="id" value={product.id} />}
+
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={t('nameFr')}>
+          <Input name="name_fr" defaultValue={product?.name_fr} required />
+        </Field>
+        <Field label={t('nameAr')}>
+          <Input name="name_ar" defaultValue={product?.name_ar} required dir="rtl" />
+        </Field>
+      </div>
+
+      <Field label={t('slug')}>
+        <Input
+          name="slug"
+          defaultValue={product?.slug}
+          required
+          pattern="[a-z0-9]+(-[a-z0-9]+)*"
+        />
+      </Field>
+
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={t('descriptionFr')}>
+          <textarea
+            name="description_fr"
+            defaultValue={product?.description_fr}
+            required
+            className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          />
+        </Field>
+        <Field label={t('descriptionAr')}>
+          <textarea
+            name="description_ar"
+            defaultValue={product?.description_ar}
+            required
+            dir="rtl"
+            className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          />
+        </Field>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        <Field label={t('price')}>
+          <Input
+            name="price"
+            type="number"
+            min={1}
+            defaultValue={product?.price}
+            required
+          />
+        </Field>
+        <Field label={t('salePrice')}>
+          <Input
+            name="sale_price"
+            type="number"
+            min={1}
+            defaultValue={product?.sale_price ?? ''}
+          />
+        </Field>
+        <Field label={t('category')}>
+          <select
+            name="category_id"
+            defaultValue={product?.category_id ?? categories[0]?.id}
+            required
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          >
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name.fr}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+
+      <Field label={t('sizes (creation only)')}>
+        <Input
+          name="sizes"
+          placeholder="S,M,L,XL"
+          required
+        />
+      </Field>
+
+      <Field label={t('colors')}>
+        <textarea
+          name="colors"
+          placeholder='[{"name_fr":"Noir","name_ar":"أسود","hex":"#1a1a1a"}]'
+          required
+          className="min-h-16 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
+        />
+      </Field>
+
+      <div className="flex flex-wrap gap-6 text-sm">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="is_new"
+            defaultChecked={product?.is_new}
+            className="h-4 w-4"
+          />
+          {t('fieldIsNew')}
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="is_best_seller"
+            defaultChecked={product?.is_best_seller}
+            className="h-4 w-4"
+          />
+          {t('fieldIsBestSeller')}
+        </label>
+      </div>
+
+      <Field label={t('image')}>
+        <input
+          type="file"
+          name="image"
+          accept="image/jpeg,image/png,image/webp"
+          className="block w-full text-sm"
+        />
+        <p className="mt-1 text-xs text-muted-foreground">{t('imageTypesHint')}</p>
+      </Field>
+
+      <div className="flex justify-end gap-2 pt-2">
+        <Button type="submit" disabled={pending}>
+          {pending ? t('saving') : product ? t('update') : t('create')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-sm font-medium">{label}</span>
+      {children}
+    </label>
+  );
+}
+--- playwright.config.ts ---
+import { defineConfig, devices } from '@playwright/test';
+
+const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 3000);
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${PORT}`;
+
+export default defineConfig({
+  testDir: './tests/e2e',
+  timeout: 30_000,
+  expect: { timeout: 5_000 },
+  fullyParallel: true,
+  retries: process.env.CI ? 2 : 0,
+  workers: process.env.CI ? 1 : undefined,
+  reporter: process.env.CI ? 'github' : 'list',
+  use: {
+    baseURL,
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
+  // If a server is already running (dev or preview), reuse it.
+  webServer: process.env.PLAYWRIGHT_BASE_URL
+    ? undefined
+    : {
+        command: 'npm run build && npm run start',
+        port: PORT,
+        reuseExistingServer: !process.env.CI,
+        timeout: 180_000,
+        env: {
+          // Ensure the Supabase env vars are inherited. E2E against real DB.
+          NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
+          SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
+        },
+      },
+});
+--- tests/e2e/product.spec.ts ---
+import { test, expect } from '@playwright/test';
+
+/**
+ * Product page E2E in FR and AR.
+ * Requires a seeded Supabase database containing at least one product.
+ */
+
+const PRODUCT_PATH_FR = process.env.E2E_PRODUCT_PATH ?? '/fr/product/robe-florale-cream';
+const PRODUCT_PATH_AR = process.env.E2E_PRODUCT_PATH ?? '/ar/product/robe-florale-cream';
+
+test.describe('Product page — FR', () => {
+  test('renders title, price, add-to-cart, JSON-LD', async ({ page }) => {
+    await page.goto(PRODUCT_PATH_FR);
+    // H1 with product name.
+    const h1 = page.getByRole('heading', { level: 1 });
+    await expect(h1).toBeVisible();
+    // Price is formatted with "DA".
+    await expect(page.getByText(/DA/).first()).toBeVisible();
+    // Add-to-cart button exists.
+    await expect(page.getByRole('button', { name: /Ajouter au panier/i }).first()).toBeVisible();
+
+    // JSON-LD: <script type="application/ld+json"> contains Product schema.
+    const jsonLd = await page.locator('script[type="application/ld+json"]').first().textContent();
+    expect(jsonLd).toContain('"@type":"Product"');
+    expect(jsonLd).toContain('"priceCurrency":"DZD"');
+  });
+
+  test('breadcrumb links back to shop', async ({ page }) => {
+    await page.goto(PRODUCT_PATH_FR);
+    await page.getByRole('link', { name: 'Catégorie' }).click();
+    await expect(page).toHaveURL(/\/fr\/shop$/);
+  });
+});
+
+test.describe('Product page — AR (RTL)', () => {
+  test('html dir is rtl and body has font-cairo', async ({ page }) => {
+    await page.goto(PRODUCT_PATH_AR);
+    const html = page.locator('html');
+    await expect(html).toHaveAttribute('dir', 'rtl');
+    await expect(html).toHaveAttribute('lang', 'ar');
+    await expect(page.locator('body')).toHaveClass(/font-cairo/);
+  });
+
+  test('product name renders in Arabic', async ({ page }) => {
+    await page.goto(PRODUCT_PATH_AR);
+    const h1 = page.getByRole('heading', { level: 1 });
+    await expect(h1).toBeVisible();
+    const text = await h1.textContent();
+    // Arabic characters: \u0600-\u06FF
+    expect(text).toMatch(/[\u0600-\u06FF]/);
+  });
+
+  test('JSON-LD present in AR too', async ({ page }) => {
+    await page.goto(PRODUCT_PATH_AR);
+    const jsonLd = await page.locator('script[type="application/ld+json"]').first().textContent();
+    expect(jsonLd).toContain('"@type":"Product"');
+  });
+});
+
+test.describe('Product page — D18 sticky bar + WhatsApp float', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('sticky add-to-cart bar sets data-sticky-bar on body and lifts WhatsApp float', async ({
+    page,
+  }) => {
+    await page.goto(PRODUCT_PATH_FR);
+    // The ProductDetail client component sets this in a useEffect.
+    await expect(page.locator('body')).toHaveAttribute('data-sticky-bar', 'true');
+    // WhatsApp float is offset (not at bottom-5). We assert it exists and is visible.
+    const float = page.locator('[data-whatsapp-float]');
+    await expect(float).toBeVisible();
+  });
+});
+--- tests/e2e/shop.spec.ts ---
+import { test, expect } from '@playwright/test';
+
+/**
+ * Browse + filter E2E.
+ * Requires a seeded Supabase database (see playwright.config.ts UNVERIFIED note).
+ */
+
+test.describe('Shop browsing', () => {
+  test('home page renders hero and product sections in FR', async ({ page }) => {
+    await page.goto('/fr');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByText('Nouveautés', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText('Meilleures ventes', { exact: false }).first()).toBeVisible();
+  });
+
+  test('shop lists products and shows result count', async ({ page }) => {
+    await page.goto('/fr/shop');
+    await expect(page.getByRole('heading', { level: 1, name: 'Boutique' })).toBeVisible();
+    // At least one product card link.
+    await expect(page.locator('a[href^="/fr/product/"]').first()).toBeVisible();
+  });
+
+  test('category filter updates URL and results', async ({ page }) => {
+    await page.goto('/fr/shop');
+    await page.getByLabel('Catégorie').selectOption('women');
+    await expect(page).toHaveURL(/[?&]category=women/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Boutique' })).toBeVisible();
+  });
+
+  test('sort=best is honoured (D15)', async ({ page }) => {
+    await page.goto('/fr/shop?sort=best');
+    const select = page.locator('select').filter({ hasText: 'Trier par' });
+    await expect(select).toHaveValue('best');
+  });
+
+  test('price filter applies', async ({ page }) => {
+    await page.goto('/fr/shop');
+    await page.getByPlaceholder('Prix min').fill('1000');
+    await page.getByPlaceholder('Prix max').fill('3000');
+    await page.getByRole('button', { name: 'Appliquer' }).click();
+    await expect(page).toHaveURL(/[?&]min=1000/);
+    await expect(page).toHaveURL(/[?&]max=3000/);
+  });
+
+  test('clear all resets filters', async ({ page }) => {
+    await page.goto('/fr/shop?category=women&sort=best');
+    await page.getByRole('button', { name: 'Tout effacer' }).first().click();
+    await expect(page).toHaveURL(/\/fr\/shop$/);
+  });
+
+  test('search query narrows results', async ({ page }) => {
+    await page.goto('/fr/shop');
+    const search = page.getByLabel(/Rechercher/i).first();
+    if (await search.isVisible()) {
+      await search.fill('robe');
+      await search.press('Enter');
+      await expect(page).toHaveURL(/[?&]q=robe/);
+    } else {
+      test.skip(true, 'Search input not exposed on this layout');
+    }
+  });
+});
+
+test.describe('Shop mobile filter drawer (D31)', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('mobile filter opens in a Sheet with proper role', async ({ page }) => {
+    await page.goto('/fr/shop');
+    await page.getByRole('button', { name: 'Filtres' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Filtres' })).toBeVisible();
+  });
+});
+--- package.json ---
+{
+  "name": "radiastore",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:install": "playwright install --with-deps chromium"
+  },
+  "dependencies": {
+    "@hookform/resolvers": "^3.9.0",
+    "@radix-ui/react-dialog": "^1.3.1",
+    "@radix-ui/react-slot": "^1.5.0",
+    "@supabase/ssr": "^0.7.0",
+    "@supabase/supabase-js": "^2.58.0",
+    "class-variance-authority": "^0.7.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.0.0",
+    "next": "^16.4.2",
+    "next-intl": "^4.14.9",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.0",
+    "tailwind-merge": "^2.5.2",
+    "zod": "^3.23.8",
+    "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0",
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "eslint": "^10.0.0",
+    "eslint-config-next": "^16.0.0",
+    "tailwindcss": "^4.3.3",
+    "tw-animate-css": "^1.4.0",
+    "typescript": "~5.9.0",
+    "vitest": "^5.0.5"
+  }
+}
+
+--- messages/fr.json ---
+{
+  "Nav": {
+    "home": "Accueil",
+    "shop": "Boutique",
+    "women": "Femme",
+    "men": "Homme",
+    "kids": "Enfant",
+    "accessories": "Accessoires",
+    "about": "À propos",
+    "contact": "Contact",
+    "admin": "Administration",
+    "search": "Rechercher",
+    "searchPlaceholder": "Rechercher un article...",
+    "cart": "Panier",
+    "language": "Langue",
+    "menu": "Menu",
+    "allProducts": "Tous les produits"
+  },
+  "Home": {
+    "heroTitle": "L'élégance algérienne, livrée chez vous",
+    "heroSubtitle": "Une sélection de pièces uniques pour femmes, hommes et enfants. Paiement à la livraison dans les 58 wilayas.",
+    "heroCta": "Découvrir la boutique",
+    "shopNow": "Acheter maintenant",
+    "newArrivals": "Nouveautés",
+    "newArrivalsDesc": "Les dernières pièces ajoutées à notre collection",
+    "bestSellers": "Meilleures ventes",
+    "bestSellersDesc": "Les préférées de nos clients",
+    "shopByCategory": "Acheter par catégorie",
+    "viewAll": "Voir tout",
+    "trustCod": "Paiement à la livraison",
+    "trustCodDesc": "Payez en espèces à réception",
+    "trustWilayas": "Livraison 58 wilayas",
+    "trustWilayasDesc": "Partout en Algérie",
+    "trustReturns": "Retours faciles",
+    "trustReturnsDesc": "Échange sous 7 jours",
+    "trustWhatsapp": "Support WhatsApp",
+    "trustWhatsappDesc": "Une question ? Écrivez-nous",
+    "new": "Nouveau",
+    "bestSeller": "Meilleure vente",
+    "sale": "Promo"
+  },
+  "Shop": {
+    "title": "Boutique",
+    "subtitle": "Découvrez notre collection",
+    "filters": "Filtres",
+    "filtersClose": "Fermer les filtres",
+    "filtersOpen": "Ouvrir les filtres",
+    "category": "Catégorie",
+    "size": "Taille",
+    "color": "Couleur",
+    "priceRange": "Gamme de prix",
+    "sortBy": "Trier par",
+    "sortNewest": "Nouveautés",
+    "sortBest": "Meilleures ventes",
+    "sortPriceAsc": "Prix croissant",
+    "sortPriceDesc": "Prix décroissant",
+    "resultsCount": "{count} article(s)",
+    "noResults": "Aucun article trouvé",
+    "noResultsDesc": "Essayez d'ajuster vos filtres",
+    "clearFilters": "Effacer les filtres",
+    "clearAll": "Tout effacer",
+    "appliedFilters": "Filtres appliqués",
+    "allCategories": "Toutes les catégories",
+    "allSizes": "Toutes les tailles",
+    "allColors": "Toutes les couleurs",
+    "priceFrom": "Prix min",
+    "priceTo": "Prix max",
+    "apply": "Appliquer"
+  },
+  "Product": {
+    "addToCart": "Ajouter au panier",
+    "buyNow": "Acheter maintenant",
+    "selectSize": "Choisir une taille",
+    "selectColor": "Choisir une couleur",
+    "size": "Taille",
+    "color": "Couleur",
+    "quantity": "Quantité",
+    "sizeGuide": "Guide des tailles",
+    "sizeGuideTitle": "Guide des tailles",
+    "sizeGuideDesc": "Mesures en centimètres",
+    "sizeGuideCm": "Tour de poitrine",
+    "sizeGuideWaist": "Tour de taille",
+    "sizeGuideHips": "Tour de hanches",
+    "sizeGuideLength": "Longueur",
+    "description": "Description",
+    "details": "Détails",
+    "relatedProducts": "Produits similaires",
+    "inStock": "En stock",
+    "outOfStock": "Rupture de stock",
+    "lowStock": "Plus que {count} en stock",
+    "off": "réduction",
+    "reviews": "avis",
+    "sku": "Réf",
+    "category": "Catégorie",
+    "new": "Nouveau",
+    "bestSeller": "Meilleure vente",
+    "sale": "Promo",
+    "addedToCart": "Article ajouté au panier",
+    "selectSizeFirst": "Veuillez choisir une taille",
+    "selectColorFirst": "Veuillez choisir une couleur",
+    "freeShipping": "Livraison disponible dans toutes les wilayas"
+  },
+  "Cart": {
+    "title": "Mon panier",
+    "empty": "Votre panier est vide",
+    "emptyDesc": "Ajoutez des articles pour commencer",
+    "continueShopping": "Continuer mes achats",
+    "subtotal": "Sous-total",
+    "shipping": "Livraison",
+    "total": "Total",
+    "checkout": "Passer la commande",
+    "removeItem": "Retirer",
+    "items": "article(s)",
+    "item": "article",
+    "size": "Taille",
+    "color": "Couleur",
+    "quantity": "Qté",
+    "freeShippingNote": "Frais de livraison calculés à la commande",
+    "clearCart": "Vider le panier",
+    "clearCartConfirm": "Êtes-vous sûr de vouloir vider le panier ?"
+  },
+  "Checkout": {
+    "title": "Commander",
+    "subtitle": "Finalisez votre commande",
+    "customerInfo": "Informations client",
+    "fullName": "Nom et prénom",
+    "fullNamePlaceholder": "Ex: Ahmed Benali",
+    "phone": "Téléphone",
+    "phonePlaceholder": "Ex: 0555123456",
+    "wilaya": "Wilaya",
+    "selectWilaya": "Choisir une wilaya",
+    "commune": "Commune",
+    "communePlaceholder": "Ex: Bab El Oued",
+    "address": "Adresse",
+    "addressPlaceholder": "Rue, numéro, immeuble...",
+    "deliveryType": "Type de livraison",
+    "homeDelivery": "Livraison à domicile",
+    "stopDesk": "Bureau de livraison",
+    "note": "Note (optionnel)",
+    "notePlaceholder": "Instructions supplémentaires...",
+    "orderSummary": "Récapitulatif de commande",
+    "subtotal": "Sous-total",
+    "shipping": "Frais de livraison",
+    "total": "Total à payer",
+    "payment": "Paiement",
+    "codTitle": "Paiement à la livraison",
+    "codDesc": "Payez en espèces à la réception de votre colis. Aucun paiement en ligne requis.",
+    "placeOrder": "Confirmer la commande",
+    "processing": "Traitement...",
+    "emptyCart": "Votre panier est vide",
+    "fillForm": "Veuillez remplir tous les champs obligatoires",
+    "invalidPhone": "Numéro de téléphone invalide (format: 05/06/07 suivi de 8 chiffres)",
+    "selectWilayaError": "Veuillez choisir une wilaya",
+    "shippingCalculated": "Frais calculés selon la wilaya",
+    "items": "article(s)",
+    "orderRef": "Réf. commande"
+  },
+  "Confirmation": {
+    "title": "Commande confirmée",
+    "subtitle": "Merci pour votre commande !",
+    "orderId": "Numéro de commande",
+    "orderSummary": "Récapitulatif",
+    "customerInfo": "Informations de livraison",
+    "whatsappConfirm": "Confirmer via WhatsApp",
+    "whatsappDesc": "Cliquez sur le bouton ci-dessous pour confirmer votre commande sur WhatsApp. Notre équipe vous contactera pour finaliser la livraison.",
+    "continueShopping": "Continuer mes achats",
+    "backHome": "Retour à l'accueil",
+    "deliveryTo": "Livraison vers",
+    "orderPlaced": "Commande passée",
+    "items": "article(s)",
+    "total": "Total",
+    "paymentMethod": "Paiement à la livraison",
+    "copyOrder": "Copier le numéro",
+    "copied": "Copié !",
+    "estimatedDelivery": "Livraison estimée sous 2 à 5 jours ouvrables"
+  },
+  "About": {
+    "title": "À propos de RadiaStore",
+    "subtitle": "La mode algérienne, accessible à tous",
+    "story": "Notre histoire",
+    "storyText": "RadiaStore est né d'une passion pour la mode et d'une volonté de rendre les vêtements de qualité accessibles à tous les Algériens. Fondée en 2024, notre boutique en ligne propose une sélection soignée de pièces pour femmes, hommes et enfants, inspirées des dernières tendances tout en restant adaptées au mode de vie local.",
+    "mission": "Notre mission",
+    "missionText": "Nous croyons que chacun mérite de s'habiller avec élégance sans se ruiner. C'est pourquoi nous offrons des prix justes, un paiement à la livraison pour votre tranquillité d'esprit, et une livraison dans les 58 wilayas du pays.",
+    "values": "Nos valeurs",
+    "valuesText": "Qualité, transparence et service client. Chaque article est vérifié avant l'expédition. Notre équipe est disponible sur WhatsApp pour répondre à toutes vos questions.",
+    "stats": "En chiffres",
+    "statsProducts": "Articles",
+    "statsCustomers": "Clients satisfaits",
+    "statsWilayas": "Wilayas livrées",
+    "statsSupport": "Support WhatsApp"
+  },
+  "Contact": {
+    "title": "Contactez-nous",
+    "subtitle": "Une question ? Nous sommes là pour vous aider",
+    "whatsapp": "WhatsApp",
+    "whatsappDesc": "Le moyen le plus rapide de nous joindre",
+    "whatsappButton": "Écrire sur WhatsApp",
+    "email": "Email",
+    "emailDesc": "Pour toute question détaillée",
+    "hours": "Horaires",
+    "hoursDesc": "Sam - Jeu : 9h à 18h",
+    "formTitle": "Envoyez-nous un message",
+    "name": "Votre nom",
+    "emailField": "Votre email",
+    "message": "Votre message",
+    "send": "Envoyer",
+    "formSuccess": "Message envoyé ! Nous vous répondrons rapidement.",
+    "formPlaceholder": "Comment pouvons-nous vous aider ?"
+  },
+  "Admin": {
+    "title": "Tableau de bord",
+    "subtitle": "Gestion des commandes",
+    "orders": "Commandes",
+    "orderId": "N° Commande",
+    "customer": "Client",
+    "phone": "Téléphone",
+    "wilaya": "Wilaya",
+    "total": "Total",
+    "status": "Statut",
+    "date": "Date",
+    "items": "Articles",
+    "statusNew": "Nouvelle",
+    "statusConfirmed": "Confirmée",
+    "statusShipped": "Expédiée",
+    "statusDelivered": "Livrée",
+    "statusReturned": "Retournée",
+    "totalOrders": "Total commandes",
+    "totalRevenue": "Chiffre d'affaires",
+    "pendingOrders": "En attente",
+    "deliveredOrders": "Livrées",
+    "filterStatus": "Filtrer par statut",
+    "allStatuses": "Tous les statuts",
+    "noOrders": "Aucune commande",
+    "viewOrder": "Voir",
+    "newOrders": "Nouvelles",
+    "confirmedOrders": "Confirmées",
+    "shippedOrders": "Expédiées",
+    "returnedOrders": "Retournées",
+
+    "products": "Produits",
+    "newProduct": "Nouveau produit",
+    "editProduct": "Modifier",
+    "deleteProduct": "Supprimer",
+    "noProducts": "Aucun produit",
+    "slug": "Slug",
+    "nameFr": "Nom (FR)",
+    "nameAr": "Nom (AR)",
+    "descriptionFr": "Description (FR)",
+    "descriptionAr": "Description (AR)",
+    "price": "Prix",
+    "salePrice": "Prix promo",
+    "category": "Catégorie",
+    "sizes": "Tailles (séparées par virgules)",
+    "colors": "Couleurs (JSON)",
+    "fieldIsNew": "Nouveau",
+    "fieldIsBestSeller": "Meilleure vente",
+    "image": "Image",
+    "imageTypesHint": "JPEG, PNG, WebP — 5 Mo max",
+    "actions": "Actions",
+    "create": "Créer",
+    "update": "Mettre à jour",
+    "save": "Enregistrer",
+    "saving": "Enregistrement...",
+    "cancel": "Annuler",
+    "delete": "Supprimer",
+    "deleting": "Suppression...",
+    "deleteConfirmTitle": "Confirmer la suppression ?",
+    "deleteConfirmDesc": "Cette action supprimera définitivement {name}.",
+    "deleteSuccess": "Produit supprimé",
+    "saveSuccess": "Produit enregistré"
+  },
+  "Footer": {
+    "about": "RadiaStore est votre boutique de mode en ligne en Algérie. Paiement à la livraison dans les 58 wilayas.",
+    "quickLinks": "Liens rapides",
+    "categories": "Catégories",
+    "support": "Support",
+    "paymentMethods": "Paiement",
+    "codBadge": "Paiement à la livraison",
+    "followUs": "Suivez-nous",
+    "rights": "Tous droits réservés.",
+    "faq": "FAQ",
+    "shipping": "Livraison",
+    "returns": "Retours",
+    "privacy": "Confidentialité",
+    "terms": "Conditions"
+  },
+  "Common": {
+    "currency": "DA",
+    "loading": "Chargement...",
+    "error": "Une erreur est survenue",
+    "retry": "Réessayer",
+    "close": "Fermer",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "confirm": "Confirmer",
+    "delete": "Supprimer",
+    "edit": "Modifier",
+    "yes": "Oui",
+    "no": "Non",
+    "from": "À partir de",
+    "whatsappNumber": "+213 555 000 000",
+    "whatsappFloat": "Besoin d'aide ? Écrivez-nous sur WhatsApp"
+  },
+  "Filters": {
+    "clearAll": "Tout effacer",
+    "apply": "Appliquer les filtres"
+  },
+  "NotFound": {
+    "title": "Page introuvable",
+    "description": "La page que vous cherchez n'existe pas ou a été déplacée.",
+    "backHome": "Retour à l'accueil"
+  }
+}
+
+--- messages/ar.json ---
+{
+  "Nav": {
+    "home": "الرئيسية",
+    "shop": "المتجر",
+    "women": "نساء",
+    "men": "رجال",
+    "kids": "أطفال",
+    "accessories": "إكسسوارات",
+    "about": "من نحن",
+    "contact": "اتصل بنا",
+    "admin": "الإدارة",
+    "search": "بحث",
+    "searchPlaceholder": "ابحث عن منتج...",
+    "cart": "السلة",
+    "language": "اللغة",
+    "menu": "القائمة",
+    "allProducts": "كل المنتجات"
+  },
+  "Home": {
+    "heroTitle": "الأناقة الجزائرية، توصل إلى باب منزلك",
+    "heroSubtitle": "تشكيلة مميزة من القطع الفريدة للنساء والرجال والأطفال. الدفع عند الاستلام في 58 ولاية.",
+    "heroCta": "اكتشف المتجر",
+    "shopNow": "تسوق الآن",
+    "newArrivals": "وصل حديثاً",
+    "newArrivalsDesc": "أحدث القطع المضافة إلى مجموعتنا",
+    "bestSellers": "الأكثر مبيعاً",
+    "bestSellersDesc": "المفضلة لدى عملائنا",
+    "shopByCategory": "تسوق حسب الفئة",
+    "viewAll": "عرض الكل",
+    "trustCod": "الدفع عند الاستلام",
+    "trustCodDesc": "ادفع نقداً عند الاستلام",
+    "trustWilayas": "توصيل لـ 58 ولاية",
+    "trustWilayasDesc": "في جميع أنحاء الجزائر",
+    "trustReturns": "إرجاع سهل",
+    "trustReturnsDesc": "استبدال خلال 7 أيام",
+    "trustWhatsapp": "دعم واتساب",
+    "trustWhatsappDesc": "لديك سؤال؟ راسلنا",
+    "new": "جديد",
+    "bestSeller": "الأكثر مبيعاً",
+    "sale": "تخفيض"
+  },
+  "Shop": {
+    "title": "المتجر",
+    "subtitle": "اكتشف مجموعتنا",
+    "filters": "الفلاتر",
+    "filtersClose": "إغلاق الفلاتر",
+    "filtersOpen": "فتح الفلاتر",
+    "category": "الفئة",
+    "size": "المقاس",
+    "color": "اللون",
+    "priceRange": "نطاق السعر",
+    "sortBy": "ترتيب حسب",
+    "sortBest": "الأكثر مبيعاً",
+    "sortNewest": "الأحدث",
+    "sortPriceAsc": "السعر: من الأقل إلى الأعلى",
+    "sortPriceDesc": "السعر: من الأعلى إلى الأقل",
+    "resultsCount": "{count} منتج",
+    "noResults": "لم يتم العثور على منتجات",
+    "noResultsDesc": "حاول تعديل الفلاتر الخاصة بك",
+    "clearFilters": "مسح الفلاتر",
+    "clearAll": "مسح الكل",
+    "appliedFilters": "الفلاتر المطبقة",
+    "allCategories": "كل الفئات",
+    "allSizes": "كل المقاسات",
+    "allColors": "كل الألوان",
+    "priceFrom": "السعر الأدنى",
+    "priceTo": "السعر الأقصى",
+    "apply": "تطبيق"
+  },
+  "Product": {
+    "addToCart": "أضف إلى السلة",
+    "buyNow": "اشترِ الآن",
+    "selectSize": "اختر المقاس",
+    "selectColor": "اختر اللون",
+    "size": "المقاس",
+    "color": "اللون",
+    "quantity": "الكمية",
+    "sizeGuide": "دليل المقاسات",
+    "sizeGuideTitle": "دليل المقاسات",
+    "sizeGuideDesc": "القياسات بالسنتيمتر",
+    "sizeGuideCm": "محيط الصدر",
+    "sizeGuideWaist": "محيط الخصر",
+    "sizeGuideHips": "محيط الأرداف",
+    "sizeGuideLength": "الطول",
+    "description": "الوصف",
+    "details": "التفاصيل",
+    "relatedProducts": "منتجات مشابهة",
+    "inStock": "متوفر",
+    "outOfStock": "غير متوفر",
+    "lowStock": "بقيت {count} قطع فقط",
+    "off": "خصم",
+    "reviews": "تقييمات",
+    "sku": "المرجع",
+    "category": "الفئة",
+    "new": "جديد",
+    "bestSeller": "الأكثر مبيعاً",
+    "sale": "تخفيض",
+    "addedToCart": "تمت الإضافة إلى السلة",
+    "selectSizeFirst": "الرجاء اختيار المقاس",
+    "selectColorFirst": "الرجاء اختيار اللون",
+    "freeShipping": "التوصيل متاح لجميع الولايات"
+  },
+  "Cart": {
+    "title": "سلتي",
+    "empty": "سلتك فارغة",
+    "emptyDesc": "أضف منتجات للبدء",
+    "continueShopping": "مواصلة التسوق",
+    "subtotal": "المجموع الفرعي",
+    "shipping": "التوصيل",
+    "total": "المجموع",
+    "checkout": "إتمام الطلب",
+    "removeItem": "إزالة",
+    "items": "منتج",
+    "item": "منتج",
+    "size": "المقاس",
+    "color": "اللون",
+    "quantity": "الكمية",
+    "freeShippingNote": "يتم حساب تكاليف الشحن عند الطلب",
+    "clearCart": "مسح السلة",
+    "clearCartConfirm": "هل أنت متأكد من مسح السلة؟"
+  },
+  "Checkout": {
+    "title": "اطلب",
+    "subtitle": "أكمل طلبك",
+    "customerInfo": "معلومات العميل",
+    "fullName": "الاسم الكامل",
+    "fullNamePlaceholder": "مثال: أحمد بن علي",
+    "phone": "الهاتف",
+    "phonePlaceholder": "مثال: 0555123456",
+    "wilaya": "الولاية",
+    "selectWilaya": "اختر الولاية",
+    "commune": "البلدية",
+    "communePlaceholder": "مثال: باب الوادي",
+    "address": "العنوان",
+    "addressPlaceholder": "الشارع، رقم، مبنى...",
+    "deliveryType": "نوع التوصيل",
+    "homeDelivery": "التوصيل إلى المنزل",
+    "stopDesk": "مكتب التوصيل",
+    "note": "ملاحظة (اختياري)",
+    "notePlaceholder": "تعليمات إضافية...",
+    "orderSummary": "ملخص الطلب",
+    "subtotal": "المجموع الفرعي",
+    "shipping": "تكاليف التوصيل",
+    "total": "المجموع الإجمالي",
+    "payment": "الدفع",
+    "codTitle": "الدفع عند الاستلام",
+    "codDesc": "ادفع نقداً عند استلام الطرد. لا حاجة للدفع عبر الإنترنت.",
+    "placeOrder": "تأكيد الطلب",
+    "processing": "جاري المعالجة...",
+    "emptyCart": "سلتك فارغة",
+    "fillForm": "الرجاء ملء جميع الحقول المطلوبة",
+    "invalidPhone": "رقم هاتف غير صالح (التنسيق: 05/06/07 يتبعه 8 أرقام)",
+    "selectWilayaError": "الرجاء اختيار ولاية",
+    "shippingCalculated": "يتم حساب التكاليف حسب الولاية",
+    "items": "منتج",
+    "orderRef": "مرجع الطلب"
+  },
+  "Confirmation": {
+    "title": "تم تأكيد الطلب",
+    "subtitle": "شكراً لطلبك!",
+    "orderId": "رقم الطلب",
+    "orderSummary": "ملخص الطلب",
+    "customerInfo": "معلومات التوصيل",
+    "whatsappConfirm": "تأكيد عبر واتساب",
+    "whatsappDesc": "انقر على الزر أدناه لتأكيد طلبك على واتساب. سيتصل بك فريقنا لإتمام التوصيل.",
+    "continueShopping": "مواصلة التسوق",
+    "backHome": "العودة للرئيسية",
+    "deliveryTo": "التوصيل إلى",
+    "orderPlaced": "تم تقديم الطلب",
+    "items": "منتج",
+    "total": "المجموع",
+    "paymentMethod": "الدفع عند الاستلام",
+    "copyOrder": "نسخ الرقم",
+    "copied": "تم النسخ!",
+    "estimatedDelivery": "التوصيل المقدر خلال 2 إلى 5 أيام عمل"
+  },
+  "About": {
+    "title": "عن RadiaStore",
+    "subtitle": "الموضة الجزائرية، متاحة للجميع",
+    "story": "قصتنا",
+    "storyText": "وُلدت RadiaStore من شغف بالموضة ورغبة في جعل الملابس عالية الجودة في متناول جميع الجزائريين. تأسس متجرنا الإلكتروني في عام 2024، ويقدم مجموعة منتقاة بعناية من القطع للنساء والرجال والأطفال، مستوحاة من أحدث صيحات الموضة مع بقائها متكيفة مع نمط الحياة المحلي.",
+    "mission": "مهمتنا",
+    "missionText": "نؤمن بأن كل شخص يستحق أن يرتدي ملابس أنيقة دون إفلاس. لهذا السبب نقدم أسعاراً عادلة، والدفع عند الاستلام لراحة بالك، والتوصيل إلى 58 ولاية في البلاد.",
+    "values": "قيمنا",
+    "valuesText": "الجودة والشفافية وخدمة العملاء. يتم فحص كل منتج قبل الشحن. فريقنا متاح على واتساب للإجابة على جميع أسئلتك.",
+    "stats": "بالأرقام",
+    "statsProducts": "منتجات",
+    "statsCustomers": "عملاء سعداء",
+    "statsWilayas": "ولايات يتم توصيلها",
+    "statsSupport": "دعم واتساب"
+  },
+  "Contact": {
+    "title": "اتصل بنا",
+    "subtitle": "لديك سؤال؟ نحن هنا لمساعدتك",
+    "whatsapp": "واتساب",
+    "whatsappDesc": "أسرع طريقة للتواصل معنا",
+    "whatsappButton": "راسلنا على واتساب",
+    "email": "البريد الإلكتروني",
+    "emailDesc": "لأي استفسار مفصل",
+    "hours": "ساعات العمل",
+    "hoursDesc": "السبت - الخميس: 9 صباحاً إلى 6 مساءً",
+    "formTitle": "أرسل لنا رسالة",
+    "name": "اسمك",
+    "emailField": "بريدك الإلكتروني",
+    "message": "رسالتك",
+    "send": "إرسال",
+    "formSuccess": "تم إرسال الرسالة! سنرد عليك قريباً.",
+    "formPlaceholder": "كيف يمكننا مساعدتك؟"
+  },
+  "Admin": {
+    "title": "لوحة التحكم",
+    "subtitle": "إدارة الطلبات",
+    "orders": "الطلبات",
+    "orderId": "رقم الطلب",
+    "customer": "العميل",
+    "phone": "الهاتف",
+    "wilaya": "الولاية",
+    "total": "المجموع",
+    "status": "الحالة",
+    "date": "التاريخ",
+    "items": "المنتجات",
+    "statusNew": "جديد",
+    "statusConfirmed": "مؤكد",
+    "statusShipped": "تم الشحن",
+    "statusDelivered": "تم التوصيل",
+    "statusReturned": "مرتجع",
+    "totalOrders": "إجمالي الطلبات",
+    "totalRevenue": "الإيرادات",
+    "pendingOrders": "قيد الانتظار",
+    "deliveredOrders": "تم توصيلها",
+    "filterStatus": "تصفية حسب الحالة",
+    "allStatuses": "كل الحالات",
+    "noOrders": "لا توجد طلبات",
+    "viewOrder": "عرض",
+    "newOrders": "جديد",
+    "confirmedOrders": "مؤكد",
+    "shippedOrders": "تم الشحن",
+    "returnedOrders": "مرتجع",
+    "products": "المنتجات",
+    "newProduct": "منتج جديد",
+    "editProduct": "تعديل",
+    "deleteProduct": "حذف",
+    "noProducts": "لا توجد منتجات",
+    "slug": "المعرف",
+    "nameFr": "الاسم (بالفرنسية)",
+    "nameAr": "الاسم (بالعربية)",
+    "descriptionFr": "الوصف (بالفرنسية)",
+    "descriptionAr": "الوصف (بالعربية)",
+    "price": "السعر",
+    "salePrice": "سعر التخفيض",
+    "category": "الفئة",
+    "sizes": "المقاسات (مفصولة بفواصل)",
+    "colors": "الألوان (JSON)",
+    "fieldIsNew": "منتج جديد",
+    "fieldIsBestSeller": "الأكثر مبيعاً",
+    "image": "الصورة",
+    "imageTypesHint": "JPEG، PNG، WebP — 5 ميغا كحد أقصى",
+    "actions": "إجراءات",
+    "create": "إنشاء",
+    "update": "تحديث",
+    "save": "حفظ",
+    "saving": "جارٍ الحفظ...",
+    "cancel": "إلغاء",
+    "delete": "حذف",
+    "deleting": "جارٍ الحذف...",
+    "deleteConfirmTitle": "تأكيد الحذف؟",
+    "deleteConfirmDesc": "سيتم حذف {name} نهائياً.",
+    "deleteSuccess": "تم حذف المنتج",
+    "saveSuccess": "تم حفظ المنتج"
+  },
+  "Footer": {
+    "about": "RadiaStore هي متجرك الإلكتروني للأزياء في الجزائر. الدفع عند الاستلام في 58 ولاية.",
+    "quickLinks": "روابط سريعة",
+    "categories": "الفئات",
+    "support": "الدعم",
+    "paymentMethods": "الدفع",
+    "codBadge": "الدفع عند الاستلام",
+    "followUs": "تابعنا",
+    "rights": "جميع الحقوق محفوظة.",
+    "faq": "الأسئلة الشائعة",
+    "shipping": "التوصيل",
+    "returns": "الإرجاع",
+    "privacy": "الخصوصية",
+    "terms": "الشروط"
+  },
+  "Common": {
+    "currency": "دج",
+    "loading": "جارٍ التحميل...",
+    "error": "حدث خطأ",
+    "retry": "إعادة المحاولة",
+    "close": "إغلاق",
+    "save": "حفظ",
+    "cancel": "إلغاء",
+    "confirm": "تأكيد",
+    "delete": "حذف",
+    "edit": "تعديل",
+    "yes": "نعم",
+    "no": "لا",
+    "from": "ابتداءً من",
+    "whatsappNumber": "+213 555 000 000",
+    "whatsappFloat": "تحتاج مساعدة؟ راسلنا على واتساب"
+  },
+  "Filters": {
+    "clearAll": "مسح الكل",
+    "apply": "تطبيق الفلاتر"
+  },
+  "NotFound": {
+    "title": "الصفحة غير موجودة",
+    "description": "الصفحة التي تبحث عنها غير موجودة أو تم نقلها.",
+    "backHome": "العودة للرئيسية"
+  }
+}

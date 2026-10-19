@@ -62,7 +62,7 @@ export function SiteHeader() {
               <div className="my-2 h-px bg-border" />
               <MobileNavLink href="/about" label={t('about')} onClick={() => setMobileOpen(false)} />
               <MobileNavLink href="/contact" label={t('contact')} onClick={() => setMobileOpen(false)} />
-              <MobileNavLink href="/admin" label={t('admin')} onClick={() => setMobileOpen(false)} />
+              {process.env.NODE_ENV !== 'production' && <MobileNavLink href="/admin" label={t('admin')} onClick={() => setMobileOpen(false)} />}
             </nav>
           </SheetContent>
         </Sheet>

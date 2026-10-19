@@ -93,3 +93,11 @@ npm audit --audit-level=critical
 - `automation_events` and `audit_log` tables.
 - Placeholder settings in `0015` (WhatsApp number and email must be replaced before launch).
 - Provisional wilaya codes (59-69) and guessed shipping tiers must be verified against the Journal Officiel.
+
+## Step 3 — Catalog & Admin (Current)
+
+- Git commit: `step-3-done`
+- Admin `/admin` route is blocked in production (returns 404). Service role is only used inside Server Actions.
+- Product creation uses an atomic Postgres function (`create_product_with_variants`).
+- Images are validated (max 1MB, magic bytes, JPEG/PNG/WebP) and stored in `product-images` bucket.
+- Playwright E2E tests cover search injection, category filtering, and D18 overlap.

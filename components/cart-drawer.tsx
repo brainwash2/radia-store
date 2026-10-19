@@ -3,14 +3,14 @@
 import { useCartStore } from '@/lib/cart-store';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
-import { X, Plus, Minus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Plus, Minus, ShoppingBag, Trash2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/lib/format';
 
 export function CartDrawer() {
   const t = useTranslations('Cart');
-  const tNav = useTranslations('Nav');
+  
   const { isOpen, closeCart, items, removeItem, updateQuantity, getSubtotal } = useCartStore();
   const subtotal = getSubtotal();
 
