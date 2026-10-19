@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Plus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { AdminProductRow, CategoryOption } from '@/lib/products/queries';
 import { createProductAction, updateProductAction, type ProductFormState } from '@/lib/actions/admin-products';
 import { Button } from '@/components/ui/button';

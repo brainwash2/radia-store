@@ -7,20 +7,11 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { formatPrice } from '@/lib/format';
 import type { AdminProductRow, CategoryOption } from '@/lib/products/queries';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ProductFormDialog } from '@/components/admin/product-form-dialog';
 import { deleteProductAction } from '@/lib/actions/admin-products';
 
-type Props = {
-  products: AdminProductRow[];
-  categories: CategoryOption[];
-};
+type Props = { products: AdminProductRow[]; categories: CategoryOption[]; };
 
 export function AdminProductsTable({ products, categories }: Props) {
   const t = useTranslations('Admin');
@@ -83,11 +74,7 @@ export function AdminProductsTable({ products, categories }: Props) {
                           {t('editProduct')}
                         </Button>
                       </ProductFormDialog>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setDeleteTarget(p)}
-                      >
+                      <Button variant="outline" size="sm" onClick={() => setDeleteTarget(p)}>
                         <Trash2 className="me-1 h-3.5 w-3.5" />
                         {t('deleteProduct')}
                       </Button>
@@ -100,28 +87,15 @@ export function AdminProductsTable({ products, categories }: Props) {
         </div>
       )}
 
-      <Dialog
-        open={deleteTarget !== null}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
-      >
+      <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('deleteConfirmTitle')}</DialogTitle>
-            <DialogDescription>
-              {t('deleteConfirmDesc', { name: deleteTarget?.name_fr ?? '' })}
-            </DialogDescription>
+            <DialogDescription>{t('deleteConfirmDesc', { name: deleteTarget?.name_fr ?? '' })}</DialogDescription>
           </DialogHeader>
           <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              disabled={deleting}
-            >
-              {t('cancel')}
-            </Button>
-            <Button onClick={confirmDelete} disabled={deleting}>
-              {deleting ? t('deleting') : t('delete')}
-            </Button>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleting}>{t('cancel')}</Button>
+            <Button onClick={confirmDelete} disabled={deleting}>{deleting ? t('deleting') : t('delete')}</Button>
           </div>
         </DialogContent>
       </Dialog>

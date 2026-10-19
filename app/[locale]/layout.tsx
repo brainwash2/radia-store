@@ -9,6 +9,7 @@ import { WhatsAppFloat } from '@/components/whatsapp-float';
 import { CartDrawer } from '@/components/cart-drawer';
 import { Toaster } from '@/components/ui/sonner';
 import { fontCairo } from '@/app/fonts';
+import { getCurrentUser } from '@/lib/auth/session';
 
 type Props = {
   children: React.ReactNode;
@@ -28,7 +29,11 @@ export default async function LocaleLayout({ children, params }: Props) {
 
   setRequestLocale(locale);
 
-  const messages = (await import(`@/messages/${locale}.json`)).default;
+  const [messages, user] = await Promise.all([
+    import(`@/messages/${locale}.json`).then((m) => m.default),
+    getCurrentUser(),
+  ]);
+
   const isRtl = locale === 'ar';
 
   return (
@@ -40,7 +45,7 @@ export default async function LocaleLayout({ children, params }: Props) {
     >
       <body className={`${isRtl ? 'font-cairo' : 'font-sans'} antialiased`}>
         <NextIntlClientProvider messages={messages} locale={locale}>
-          <StoreProvider>
+          <StoreProvider user={user}>
             <div className="relative flex min-h-screen flex-col">
               <SiteHeader />
               <main className="flex-1">{children}</main>

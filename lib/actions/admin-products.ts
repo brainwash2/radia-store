@@ -57,7 +57,7 @@ async function uploadImage(file: File): Promise<{ path: string } | { error: stri
 
 function parseProductForm(formData: FormData) {
   let sizes: string[] = [];
-  let colors: any[] = [];
+  let colors: { name_fr: string; name_ar: string; hex: string }[] = [];
   try {
     sizes = JSON.parse(formData.get('sizes') as string || '[]');
     colors = JSON.parse(formData.get('colors') as string || '[]');

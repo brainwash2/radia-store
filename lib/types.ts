@@ -1,80 +1,32 @@
 export type Category = 'women' | 'men' | 'kids' | 'accessories';
-
 export type Locale = 'fr' | 'ar';
+export type Role = 'customer' | 'admin';
 
-export interface LocalizedString {
-  fr: string;
-  ar: string;
-}
-
-export interface ProductColor {
-  name: LocalizedString;
-  hex: string;
-}
-
-export interface ProductVariant {
-  size: string;
-  stock: number;
-}
+export interface LocalizedString { fr: string; ar: string; }
+export interface ProductColor { name: LocalizedString; hex: string; }
+export interface ProductVariant { size: string; stock: number; }
 
 export interface Product {
-  id: string;
-  slug: string;
-  name: LocalizedString;
-  description: LocalizedString;
-  price: number;
-  salePrice?: number;
-  category: Category;
-  sizes: string[];
-  colors: ProductColor[];
-  variants: ProductVariant[];
-  images: string[];
-  isNew: boolean;
-  isBestSeller: boolean;
+  id: string; slug: string; name: LocalizedString; description: LocalizedString;
+  price: number; salePrice?: number; category: Category; sizes: string[];
+  colors: ProductColor[]; variants: ProductVariant[]; images: string[];
+  isNew: boolean; isBestSeller: boolean;
 }
 
 export interface CartItem {
-  productId: string;
-  slug: string;
-  name: string;
-  price: number;
-  image: string;
-  size: string;
-  color: string;
-  quantity: number;
+  productId: string; slug: string; name: string; price: number; image: string;
+  size: string; color: string; quantity: number;
 }
 
-export interface Wilaya {
-  code: number;
-  name: string;
-  arName: string;
-}
-
-export interface ShippingFee {
-  wilayaCode: number;
-  homeDelivery: number;
-  stopDesk: number;
-}
-
+export interface Wilaya { code: number; name: string; arName: string; }
+export interface ShippingFee { wilayaCode: number; homeDelivery: number; stopDesk: number; }
 export type DeliveryType = 'home' | 'desk';
-
-export type OrderStatus = 'new' | 'confirmed' | 'shipped' | 'delivered' | 'returned';
+export type OrderStatus = 'new' | 'confirmed' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
 
 export interface Order {
-  id: string;
-  customerName: string;
-  phone: string;
-  wilaya: string;
-  commune: string;
-  address: string;
-  deliveryType: DeliveryType;
-  note?: string;
-  items: CartItem[];
-  subtotal: number;
-  shipping: number;
-  total: number;
-  status: OrderStatus;
-  date: string;
+  id: string; customerName: string; phone: string; wilaya: string; commune: string; address: string;
+  deliveryType: DeliveryType; note?: string; items: CartItem[]; subtotal: number; shipping: number; total: number;
+  status: OrderStatus; date: string;
 }
 
 export const ALL_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '34', '36', '38', '40', '42', '44', 'One Size'];

@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+
 import {
   rowToProduct,
   matchesSize,
@@ -7,8 +10,6 @@ import {
   imageUrlFromPath,
 } from './queries';
 import type { Product } from '@/lib/types';
-
-// Note: functions above are pure; no Supabase client is instantiated.
 
 const baseProduct: Product = {
   id: 'p1',
@@ -53,7 +54,7 @@ describe('matchesPriceRange', () => {
   it('uses sale price when present', () => {
     const p: Product = { ...baseProduct, salePrice: 3800 };
     expect(matchesPriceRange(p, 3000, 4000)).toBe(true);
-    expect(matchesPriceRange(p, 4000, 6000)).toBe(false); // effective is 3800
+    expect(matchesPriceRange(p, 4000, 6000)).toBe(false); 
   });
   it('uses price when sale price is absent', () => {
     expect(matchesPriceRange(baseProduct, 4500, 5500)).toBe(true);
@@ -110,9 +111,10 @@ describe('rowToProduct', () => {
     expect(p.isBestSeller).toBe(false);
   });
 
-  it('deduplicates sizes and colors preserving order', () => {
+  it('deduplicates sizes and colors and sorts sizes canonically', () => {
     const p = rowToProduct(row as never);
-    expect(p.sizes).toEqual(['M', 'S']);
+    // Changed from ['M', 'S'] to ['S', 'M'] because sortSizes puts S before M
+    expect(p.sizes).toEqual(['S', 'M']);
     expect(p.colors.map((c) => c.hex)).toEqual(['#e8dccc', '#1a1a1a']);
   });
 

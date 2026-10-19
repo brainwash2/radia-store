@@ -236,7 +236,6 @@
     "confirmedOrders": "Confirmées",
     "shippedOrders": "Expédiées",
     "returnedOrders": "Retournées",
-
     "products": "Produits",
     "newProduct": "Nouveau produit",
     "editProduct": "Modifier",
@@ -309,5 +308,35 @@
     "title": "Page introuvable",
     "description": "La page que vous cherchez n'existe pas ou a été déplacée.",
     "backHome": "Retour à l'accueil"
+  },
+  "Auth": {
+    "loginTitle": "Connexion",
+    "loginSubtitle": "Connectez-vous à votre compte RadiaStore",
+    "registerTitle": "Créer un compte",
+    "registerSubtitle": "Rejoignez RadiaStore pour suivre vos commandes",
+    "signIn": "Se connecter",
+    "signingIn": "Connexion...",
+    "signUp": "Créer mon compte",
+    "signingUp": "Création...",
+    "signOut": "Se déconnecter",
+    "email": "Email",
+    "password": "Mot de passe",
+    "confirmPassword": "Confirmer le mot de passe",
+    "fullName": "Nom complet",
+    "passwordHint": "8 caractères minimum",
+    "passwordMismatch": "Les mots de passe ne correspondent pas",
+    "noAccount": "Pas encore de compte ?",
+    "hasAccount": "Déjà un compte ?",
+    "loginCta": "Se connecter",
+    "registerCta": "Créer un compte",
+    "checkEmailHint": "Vérifiez votre email pour confirmer votre compte, puis connectez-vous.",
+    "errors": {
+      "invalid_credentials": "Email ou mot de passe incorrect.",
+      "rate_limited": "Trop de tentatives. Réessayez dans quelques minutes.",
+      "email_taken": "Un compte existe déjà avec cet email.",
+      "signup_failed": "La création du compte a échoué. Réessayez.",
+      "password_too_short": "Le mot de passe doit contenir au moins 8 caractères.",
+      "invalid_input": "Veuillez vérifier les informations saisies."
+    }
   }
 }

@@ -2,7 +2,7 @@
 
 import { Link, usePathname } from '@/i18n/routing';
 import { useTranslations, useLocale } from 'next-intl';
-import { Search, ShoppingBag, Menu, X, Globe } from 'lucide-react';
+import { Search, ShoppingBag, Menu, X, Globe, LogOut } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useCartStore } from '@/lib/cart-store';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -10,9 +10,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Locale } from '@/lib/types';
 import { useRouter } from '@/i18n/routing';
+import { useAuthUser } from '@/components/auth/auth-provider';
+import { logoutAction } from '@/lib/actions/auth';
 
 export function SiteHeader() {
   const t = useTranslations('Nav');
+  const tAuth = useTranslations('Auth');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -21,6 +24,8 @@ export function SiteHeader() {
   const openCart = useCartStore((s) => s.openCart);
   const router = useRouter();
   const pathname = usePathname();
+  const user = useAuthUser();
+  const isAdmin = user?.role === 'admin';
 
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => { setMobileOpen(false); setSearchOpen(false); }, [pathname]);
@@ -62,7 +67,27 @@ export function SiteHeader() {
               <div className="my-2 h-px bg-border" />
               <MobileNavLink href="/about" label={t('about')} onClick={() => setMobileOpen(false)} />
               <MobileNavLink href="/contact" label={t('contact')} onClick={() => setMobileOpen(false)} />
-              {process.env.NODE_ENV !== 'production' && <MobileNavLink href="/admin" label={t('admin')} onClick={() => setMobileOpen(false)} />}
+              {isAdmin && (
+                <MobileNavLink href="/admin" label={t('admin')} onClick={() => setMobileOpen(false)} />
+              )}
+              <div className="my-2 h-px bg-border" />
+              {user ? (
+                <form action={logoutAction}>
+                  <button
+                    type="submit"
+                    className="flex min-h-[44px] w-full items-center gap-2 rounded-md px-3 py-2 text-base font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    <LogOut className="h-4 w-4" />
+                    {tAuth('signOut')}
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <MobileNavLink href="/login" label={tAuth('loginCta')} onClick={() => setMobileOpen(false)} />
+                  <MobileNavLink href="/register" label={tAuth('registerCta')} onClick={() => setMobileOpen(false)} />
+                </>
+              )}
             </nav>
           </SheetContent>
         </Sheet>
@@ -85,6 +110,28 @@ export function SiteHeader() {
             <Search className="h-5 w-5" />
           </Button>
           <LanguageSwitcher />
+          {mounted && user ? (
+            <form action={logoutAction} className="hidden md:block">
+              <Button type="submit" variant="ghost" size="sm" aria-label={tAuth('signOut')}>
+                <LogOut className="h-4 w-4 me-1" />
+                <span className="hidden lg:inline">{tAuth('signOut')}</span>
+              </Button>
+            </form>
+          ) : mounted ? (
+            <div className="hidden items-center gap-2 md:flex">
+              <Link href="/login" className="text-sm font-medium text-foreground hover:text-primary">
+                {tAuth('loginCta')}
+              </Link>
+              <Button asChild size="sm" variant="outline">
+                <Link href="/register">{tAuth('registerCta')}</Link>
+              </Button>
+            </div>
+          ) : null}
+          {mounted && isAdmin && (
+            <Button asChild variant="ghost" size="sm" className="hidden md:inline-flex">
+              <Link href="/admin">{t('admin')}</Link>
+            </Button>
+          )}
           <Button variant="ghost" size="icon" onClick={openCart} className="relative" aria-label={t('cart')}>
             <ShoppingBag className="h-5 w-5" />
             {mounted && totalItems > 0 && (
