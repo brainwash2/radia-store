@@ -101,3 +101,12 @@ npm audit --audit-level=critical
 - Product creation uses an atomic Postgres function (`create_product_with_variants`).
 - Images are validated (max 1MB, magic bytes, JPEG/PNG/WebP) and stored in `product-images` bucket.
 - Playwright E2E tests cover search injection, category filtering, and D18 overlap.
+
+## Step 3 — Catalog & Admin (Current)
+
+- Git commit: `step-3-done`
+- Admin `/admin` route is blocked in production (returns 404). Service role is only used inside Server Actions.
+- Product creation uses an atomic Postgres function (`create_product_with_variants`) which auto-generates SKUs.
+- Images are validated (max 1MB, magic bytes, JPEG/PNG/WebP) and stored in `product-images` bucket.
+- Search uses `sanitizeSearchTerm` to prevent PostgREST injection.
+- Playwright E2E tests cover search injection, category filtering, and D18 overlap.

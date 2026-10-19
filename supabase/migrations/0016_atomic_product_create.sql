@@ -1,5 +1,5 @@
 -- 0016_atomic_product_create.sql
--- Purpose: Atomic product creation with variants and image.
+-- Purpose: Atomic product creation with variants and image. Fixes SKU not-null constraint.
 create or replace function public.create_product_with_variants(
   p_product jsonb,
   p_variants jsonb,
@@ -27,7 +27,14 @@ begin
     product_id, size, color_name_fr, color_name_ar, color_hex, sku, stock
   )
   select 
-    v_product_id, (v->>'size'), (v->>'name_fr'), (v->>'name_ar'), (v->>'hex'), null, 0
+    v_product_id, 
+    (v->>'size'), 
+    (v->>'name_fr'), 
+    (v->>'name_ar'), 
+    (v->>'hex'), 
+    -- Generate a unique SKU: slug-size-hex
+    (p_product->>'slug') || '-' || (v->>'size') || '-' || replace((v->>'hex'), '#', ''),
+    0
   from jsonb_array_elements(p_variants) as v;
 
   if p_image_path is not null then
