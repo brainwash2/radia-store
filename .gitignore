@@ -21,6 +21,8 @@
 *.pem
 *.tsbuildinfo
 *.zip
+full_bundle.txt
+radiastore-codebase-bundle.md
 
 # debug
 npm-debug.log*
@@ -43,4 +45,3 @@ yarn-error.log*
 
 # netlify
 .netlify
-radiastore-codebase-bundle.md
