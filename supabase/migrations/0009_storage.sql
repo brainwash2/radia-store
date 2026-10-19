@@ -6,6 +6,4 @@ create policy product_images_public_read on storage.objects for select to anon, 
 create policy product_images_admin_insert on storage.objects for insert to authenticated with check (bucket_id = 'product-images' and public.is_admin());
 create policy product_images_admin_update on storage.objects for update to authenticated using (bucket_id = 'product-images' and public.is_admin()) with check (bucket_id = 'product-images' and public.is_admin());
 create policy product_images_admin_delete on storage.objects for delete to authenticated using (bucket_id = 'product-images' and public.is_admin());
-create policy payment_proofs_owner_read on storage.objects for select to authenticated using (bucket_id = 'payment-proofs' and (owner = auth.uid() or public.is_admin()));
-create policy payment_proofs_owner_insert on storage.objects for insert to authenticated with check (bucket_id = 'payment-proofs' and owner = auth.uid());
 create policy payment_proofs_admin_all on storage.objects for all to authenticated using (bucket_id = 'payment-proofs' and public.is_admin()) with check (bucket_id = 'payment-proofs' and public.is_admin());

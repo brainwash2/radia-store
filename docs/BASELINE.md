@@ -74,3 +74,22 @@ npm run lint
 npm run test
 npm run build
 npm audit --audit-level=critical
+
+## Step 2 — Supabase Foundation (Current)
+
+- Git commit: `step-2-done`
+- Verified by Claude (46 pgTAP tests passing) and manual Dashboard check (anon blocked from orders, admin allowed).
+- Pushed to production via `db push`.
+
+### Step 2 Decisions
+- **Admin Writes:** All admin writes go through `service_role` after a `requireAdmin()` check in a server action. Dead admin RLS policies were removed.
+- **Guest Proofs:** Guests upload payment proofs via signed URLs issued by a server action.
+- **Anon Writes:** No anonymous writes (contact form goes through a server action).
+- **Demo Data:** Demo data exists only in `supabase/seed.sql` so `db push` cannot publish it to production.
+
+### Still Open (To be addressed in later steps)
+- Storage policy tests.
+- True concurrency test for `decrement_stock_atomic`.
+- `automation_events` and `audit_log` tables.
+- Placeholder settings in `0015` (WhatsApp number and email must be replaced before launch).
+- Provisional wilaya codes (59-69) and guessed shipping tiers must be verified against the Journal Officiel.
