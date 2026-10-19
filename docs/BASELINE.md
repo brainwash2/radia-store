@@ -1,10 +1,11 @@
+ 
 # Baseline — RadiaStore
 
 Snapshot of the repo at each step boundary. Do not fix listed issues here; they belong to later steps.
 
 ## Environment
 
-- Date: 2026-10-17
+- Date: 2026-10-19
 - Node (`node -v`): v24.21.0
 - OS: Kali Linux
 
@@ -26,7 +27,7 @@ Snapshot of the repo at each step boundary. Do not fix listed issues here; they 
 
 ---
 
-## Step 1 — stack migration (current)
+## Step 1 — stack migration
 
 - Git commit: `4d267df` (tag `step-1-done`)
 - Stack: Next 16.4.2, React 19.3.1, Tailwind 4.3.3 (CSS-first), next-intl 4.14.9, TypeScript 5.9.3, ESLint 10 flat config, Vitest 5.0.5
@@ -64,18 +65,7 @@ Snapshot of the repo at each step boundary. Do not fix listed issues here; they 
 
 ---
 
-## Reproduce the gate at any step
-
-```bash
-git checkout <tag>
-npm ci
-npm run typecheck
-npm run lint
-npm run test
-npm run build
-npm audit --audit-level=critical
-
-## Step 2 — Supabase Foundation (Current)
+## Step 2 — Supabase Foundation
 
 - Git commit: `step-2-done`
 - Verified by Claude (46 pgTAP tests passing) and manual Dashboard check (anon blocked from orders, admin allowed).
@@ -94,15 +84,9 @@ npm audit --audit-level=critical
 - Placeholder settings in `0015` (WhatsApp number and email must be replaced before launch).
 - Provisional wilaya codes (59-69) and guessed shipping tiers must be verified against the Journal Officiel.
 
-## Step 3 — Catalog & Admin (Current)
+---
 
-- Git commit: `step-3-done`
-- Admin `/admin` route is blocked in production (returns 404). Service role is only used inside Server Actions.
-- Product creation uses an atomic Postgres function (`create_product_with_variants`).
-- Images are validated (max 1MB, magic bytes, JPEG/PNG/WebP) and stored in `product-images` bucket.
-- Playwright E2E tests cover search injection, category filtering, and D18 overlap.
-
-## Step 3 — Catalog & Admin (Current)
+## Step 3 — Catalog & Admin
 
 - Git commit: `step-3-done`
 - Admin `/admin` route is blocked in production (returns 404). Service role is only used inside Server Actions.
@@ -110,3 +94,18 @@ npm audit --audit-level=critical
 - Images are validated (max 1MB, magic bytes, JPEG/PNG/WebP) and stored in `product-images` bucket.
 - Search uses `sanitizeSearchTerm` to prevent PostgREST injection.
 - Playwright E2E tests cover search injection, category filtering, and D18 overlap.
+
+---
+
+## Reproduce the gate at any step
+
+```bash
+git checkout <tag>
+npm ci
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+npm audit --audit-level=critical
+
+ 
