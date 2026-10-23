@@ -47,13 +47,21 @@ export default async function LocaleLayout({ children, params }: Props) {
         <NextIntlClientProvider messages={messages} locale={locale}>
           <StoreProvider user={user}>
             <div className="relative flex min-h-screen flex-col">
-              <SiteHeader />
+              {/* `contents` keeps the wrapper out of layout (the header stays sticky);
+                  `print:hidden` removes the storefront chrome from printed admin slips. */}
+              <div className="contents print:hidden">
+                <SiteHeader />
+              </div>
               <main className="flex-1">{children}</main>
-              <SiteFooter />
+              <div className="contents print:hidden">
+                <SiteFooter />
+              </div>
             </div>
-            <CartDrawer />
-            <WhatsAppFloat />
-            <Toaster />
+            <div className="contents print:hidden">
+              <CartDrawer />
+              <WhatsAppFloat />
+              <Toaster />
+            </div>
           </StoreProvider>
         </NextIntlClientProvider>
       </body>

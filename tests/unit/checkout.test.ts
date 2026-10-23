@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -49,6 +49,12 @@ function validForm(overrides: Record<string, string> = {}): FormData {
 beforeEach(() => {
   vi.clearAllMocks();
   mockRpc.mockReset();
+  // Step 7: the signing secret is fail-closed (no more "dev-secret" fallback), so tests must provide one.
+  vi.stubEnv("AUTOMATION_WEBHOOK_SECRET", "test-secret-0123456789abcdef");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("createOrderAction", () => {
@@ -131,6 +137,29 @@ describe("createOrderAction", () => {
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/Trop de tentatives/);
     expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the signing secret is missing: no order is created, no stock is taken", async () => {
+    vi.stubEnv("AUTOMATION_WEBHOOK_SECRET", "");
+    const result = await createOrderAction({ ok: false }, validForm());
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/indisponible/);
+    expect(mockRpc).not.toHaveBeenCalled();
+
+    vi.stubEnv("AUTOMATION_WEBHOOK_SECRET", "change-me"); // the .env.example placeholder is not a secret
+    expect((await createOrderAction({ ok: false }, validForm())).ok).toBe(false);
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("issues a verifiable confirmation token", async () => {
+    mockRpc.mockResolvedValue({
+      data: { public_id: "RS-20241019-TOKEN001", total: 7800, duplicate: false },
+      error: null,
+    });
+    const result = await createOrderAction({ ok: false }, validForm());
+    expect(result.ok).toBe(true);
+    const { verifyConfirmationToken } = await import("@/lib/orders/confirmation-token");
+    expect(verifyConfirmationToken(result.token ?? "")).toEqual({ publicId: "RS-20241019-TOKEN001", phone: "0555123456" });
   });
 
   it("rejects invalid paymentMethod", async () => {

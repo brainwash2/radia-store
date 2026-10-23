@@ -126,7 +126,10 @@ export async function listAdminProducts(): Promise<AdminProductRow[]> {
 
   const { createSupabaseServiceRoleClient } = await import('@/lib/supabase/server');
   const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)').order('created_at', { ascending: false });
+  // `deleteProductAction` is a soft delete (is_active = false). service_role bypasses the
+  // RLS policy that hides inactive products from the storefront, so the filter MUST be
+  // explicit here or "deleted" products stay in the admin list forever.
+  const { data, error } = await supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)').eq('is_active', true).order('created_at', { ascending: false });
   if (error) throw error;
   
   return (data as unknown as AdminProductRow[]).map((p) => ({

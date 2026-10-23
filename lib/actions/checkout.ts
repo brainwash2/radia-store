@@ -3,23 +3,28 @@ import { headers } from "next/headers";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { checkoutSchema } from "@/lib/validation/checkout";
 import { checkAndConsumeRateLimit } from "@/lib/auth/rate-limit";
-import { createHmac } from "crypto";
+import { MissingSecretError, requireSecret } from "@/lib/auth/secrets";
+import { signConfirmationToken } from "@/lib/orders/confirmation-token";
 
 function ipFromHeaders(h: Headers): string {
   return h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h.get("x-real-ip") ?? "unknown";
 }
 
-function signConfirmation(publicId: string, phone: string): string {
-  const secret = process.env.AUTOMATION_WEBHOOK_SECRET || "dev-secret";
-  const exp = Date.now() + 1000*60*60*24*7; 
-  const payload = `${publicId}.${phone}.${exp}`;
-  const sig = createHmac("sha256", secret).update(payload).digest("hex");
-  return Buffer.from(JSON.stringify({ publicId, phone, exp, sig })).toString("base64url");
-}
-
 export type CheckoutState = { ok: boolean; error?: string; publicId?: string; token?: string; total?: number };
 
 export async function createOrderAction(_prev: CheckoutState, formData: FormData): Promise<CheckoutState> {
+  // Fail closed: without a real signing secret we cannot issue a confirmation
+  // token, so refuse BEFORE the RPC creates (and decrements stock for) an order.
+  try {
+    requireSecret("AUTOMATION_WEBHOOK_SECRET");
+  } catch (err) {
+    if (err instanceof MissingSecretError) {
+      console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing or a placeholder");
+      return { ok: false, error: "Service temporairement indisponible." };
+    }
+    throw err;
+  }
+
   const raw = {
     customerName: formData.get("customerName"),
     phone: formData.get("phone"),
@@ -70,6 +75,6 @@ export async function createOrderAction(_prev: CheckoutState, formData: FormData
   }
 
   const row = data as { public_id: string; total: number; duplicate: boolean };
-  const token = signConfirmation(row.public_id, phone);
+  const token = signConfirmationToken(row.public_id, phone);
   return { ok: true, publicId: row.public_id, token, total: row.total };
 }
