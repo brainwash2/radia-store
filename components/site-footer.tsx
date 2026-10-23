@@ -19,7 +19,7 @@ export function SiteFooter() {
               <span className="font-serif text-2xl font-bold text-primary">Radia</span>
               <span className="font-serif text-2xl font-light text-foreground">Store</span>
             </Link>
-            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">{t('about')}</p>
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">{t('about', { count: 69 })}</p>
             <div className="flex gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 rounded-md bg-secondary px-3 py-1.5 text-xs font-medium">
                 <BadgeDollarSign className="h-3.5 w-3.5 text-primary" />
