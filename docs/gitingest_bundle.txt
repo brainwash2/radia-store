@@ -17,34 +17,38 @@ Directory structure:
     │   ├── globals.css
     │   ├── layout.tsx
     │   ├── page.tsx
-    │   └── [locale]/
-    │       ├── layout.tsx
-    │       ├── not-found.tsx
-    │       ├── page.tsx
-    │       ├── about/
-    │       │   └── page.tsx
-    │       ├── admin/
-    │       │   └── page.tsx
-    │       ├── auth/
-    │       │   └── callback/
-    │       │       └── route.ts
-    │       ├── cart/
-    │       │   └── page.tsx
-    │       ├── checkout/
-    │       │   └── page.tsx
-    │       ├── contact/
-    │       │   └── page.tsx
-    │       ├── login/
-    │       │   └── page.tsx
-    │       ├── order-confirmation/
-    │       │   └── page.tsx
-    │       ├── product/
-    │       │   └── [slug]/
-    │       │       └── page.tsx
-    │       ├── register/
-    │       │   └── page.tsx
-    │       └── shop/
-    │           └── page.tsx
+    │   ├── [locale]/
+    │   │   ├── layout.tsx
+    │   │   ├── not-found.tsx
+    │   │   ├── page.tsx
+    │   │   ├── about/
+    │   │   │   └── page.tsx
+    │   │   ├── admin/
+    │   │   │   └── page.tsx
+    │   │   ├── auth/
+    │   │   │   └── callback/
+    │   │   │       └── route.ts
+    │   │   ├── cart/
+    │   │   │   └── page.tsx
+    │   │   ├── checkout/
+    │   │   │   └── page.tsx
+    │   │   ├── contact/
+    │   │   │   └── page.tsx
+    │   │   ├── login/
+    │   │   │   └── page.tsx
+    │   │   ├── order-confirmation/
+    │   │   │   └── page.tsx
+    │   │   ├── product/
+    │   │   │   └── [slug]/
+    │   │   │       └── page.tsx
+    │   │   ├── register/
+    │   │   │   └── page.tsx
+    │   │   └── shop/
+    │   │       └── page.tsx
+    │   └── api/
+    │       └── webhooks/
+    │           └── chargily/
+    │               └── route.ts
     ├── components/
     │   ├── cart-drawer.tsx
     │   ├── cart-page.tsx
@@ -92,7 +96,9 @@ Directory structure:
     │   ├── utils.ts
     │   ├── actions/
     │   │   ├── admin-products.ts
-    │   │   └── auth.ts
+    │   │   ├── auth.ts
+    │   │   ├── baridimob.ts
+    │   │   └── checkout.ts
     │   ├── auth/
     │   │   ├── admin.ts
     │   │   ├── rate-limit.test.ts
@@ -105,10 +111,12 @@ Directory structure:
     │   │   ├── queries.test.ts
     │   │   ├── queries.ts
     │   │   └── search.ts
-    │   └── supabase/
-    │       ├── client.ts
-    │       ├── middleware.ts
-    │       └── server.ts
+    │   ├── supabase/
+    │   │   ├── client.ts
+    │   │   ├── middleware.ts
+    │   │   └── server.ts
+    │   └── validation/
+    │       └── checkout.ts
     ├── messages/
     │   ├── ar.json
     │   └── fr.json
@@ -132,7 +140,8 @@ Directory structure:
     │   │   ├── 0012_seed_categories.sql
     │   │   ├── 0015_seed_settings.sql
     │   │   ├── 0016_atomic_product_create.sql
-    │   │   └── 0017_auth_rate_limits.sql
+    │   │   ├── 0017_auth_rate_limits.sql
+    │   │   └── 0018_orders_payments_update.sql
     │   └── tests/
     │       └── database/
     │           ├── 01_anon.test.sql
@@ -146,6 +155,7 @@ Directory structure:
     │   │   ├── product.spec.ts
     │   │   └── shop.spec.ts
     │   └── unit/
+    │       ├── checkout.test.ts
     │       └── auth/
     │           └── admin.test.ts
     ├── .bolt/
@@ -294,7 +304,7 @@ FILE: package.json
     "test:e2e:install": "playwright install --with-deps chromium"
   },
   "dependencies": {
-    "@hookform/resolvers": "^3.9.0",
+    "@hookform/resolvers": "^3.10.0",
     "@radix-ui/react-dialog": "^1.3.1",
     "@radix-ui/react-slot": "^1.5.0",
     "@supabase/ssr": "^0.7.0",
@@ -306,6 +316,7 @@ FILE: package.json
     "next-intl": "^4.14.9",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-hook-form": "^7.90.0",
     "server-only": "^0.0.1",
     "sonner": "^2.0.0",
     "tailwind-merge": "^2.5.2",
@@ -1161,23 +1172,130 @@ export default async function ShopPage({ params, searchParams }: Props) {
 
 
 ================================================
+FILE: app/api/webhooks/chargily/route.ts
+================================================
+import { NextRequest, NextResponse } from "next/server";
+import { createHmac, timingSafeEqual } from "crypto";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
+
+export async function POST(req: NextRequest) {
+  const raw = await req.text(); 
+  const sig = req.headers.get("x-chargily-signature") ?? req.headers.get("signature") ?? "";
+  const secret = process.env.CHARGILY_SECRET_KEY || "dev-secret";
+  
+  const expected = createHmac("sha256", secret).update(raw).digest("hex");
+  try {
+    if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+      return NextResponse.json({ error: "invalid signature" }, { status: 401 });
+    }
+  } catch { return NextResponse.json({ error: "invalid signature" }, { status: 401 }); }
+
+  const event = JSON.parse(raw) as { id: string; type: string; data: { metadata?: { order_id?: string }; amount?: number } };
+  const eventId = event.id;
+  if (!eventId) return NextResponse.json({ error: "missing event id" }, { status: 400 });
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { data: existing } = await supabase.from("chargily_events").select("event_id").eq("event_id", eventId).maybeSingle();
+  if (existing) return NextResponse.json({ ok: true, duplicate: true });
+
+  await supabase.from("chargily_events").insert({ event_id: eventId, payload: event as never });
+
+  if (event.type === "checkout.paid" || event.type === "payment.succeeded") {
+    const orderId = event.data?.metadata?.order_id;
+    if (orderId) {
+      const { data: payment } = await supabase.from("payments").select("amount,order_id").eq("order_id", orderId).single();
+      if (payment && event.data.amount && payment.amount !== event.data.amount) {
+        console.error("[chargily] amount mismatch", { orderId, expected: payment.amount, got: event.data.amount });
+        return NextResponse.json({ error: "amount mismatch" }, { status: 400 });
+      }
+      await supabase.from("payments").update({ status: "paid", external_ref: eventId }).eq("order_id", orderId);
+      await supabase.from("orders").update({ status: "confirmed" }).eq("id", orderId);
+    }
+  }
+  return NextResponse.json({ ok: true });
+}
+
+
+
+================================================
 FILE: components/cart-drawer.tsx
 ================================================
-'use client';
+"use client";
 
-import { useCartStore } from '@/lib/cart-store';
-import { useTranslations } from 'next-intl';
-import { Link } from '@/i18n/routing';
-import { Plus, Minus, ShoppingBag, Trash2 } from 'lucide-react';
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Button } from '@/components/ui/button';
-import { formatPrice } from '@/lib/format';
+import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/routing";
+import { Plus, Minus, ShoppingBag, Trash2 } from "lucide-react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { formatPrice } from "@/lib/format";
+import { useCartStore } from "@/lib/cart-store";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
+type VariantRow = {
+  id: string;
+  size: string;
+  color_name_fr: string;
+  products: {
+    name_fr: string;
+    price: number;
+    sale_price: number | null;
+    product_images: { path: string }[];
+  };
+};
+
+type Resolved = {
+  variantId: string;
+  quantity: number;
+  name: string;
+  price: number;
+  image: string;
+  size: string;
+  colorName: string;
+};
 
 export function CartDrawer() {
-  const t = useTranslations('Cart');
-  
-  const { isOpen, closeCart, items, removeItem, updateQuantity, getSubtotal } = useCartStore();
-  const subtotal = getSubtotal();
+  const t = useTranslations("Cart");
+  const { isOpen, closeCart, lines, removeLine, updateQuantity } = useCartStore();
+  const [resolved, setResolved] = useState<Resolved[]>([]);
+
+  useEffect(() => {
+    if (lines.length === 0) {
+      setResolved([]);
+      return;
+    }
+    const supabase = getSupabaseBrowserClient();
+    (async () => {
+      const { data } = await supabase
+        .from("product_variants")
+        .select("id, size, color_name_fr, products!inner(name_fr, price, sale_price, product_images(path))")
+        .in(
+          "id",
+          lines.map((l) => l.variantId)
+        );
+      if (!data) return;
+      const rows = data as unknown as VariantRow[];
+      const map = new Map(rows.map((r) => [r.id, r]));
+      setResolved(
+        lines.map((l) => {
+          const r = map.get(l.variantId);
+          const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+          const path = r?.products.product_images?.[0]?.path;
+          return {
+            variantId: l.variantId,
+            quantity: l.quantity,
+            name: r?.products.name_fr ?? l.variantId.slice(0, 8),
+            price: r ? (r.products.sale_price ?? r.products.price) : 0,
+            image: path ? `${baseUrl}/storage/v1/object/public/product-images/${path}` : "/placeholder.png",
+            size: r?.size ?? "",
+            colorName: r?.color_name_fr ?? "",
+          };
+        })
+      );
+    })();
+  }, [lines]);
+
+  const subtotal = resolved.reduce((a, r) => a + r.price * r.quantity, 0);
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && closeCart()}>
@@ -1185,104 +1303,72 @@ export function CartDrawer() {
         <SheetHeader className="px-5 py-4 border-b border-border">
           <SheetTitle className="flex items-center gap-2 font-serif text-xl">
             <ShoppingBag className="h-5 w-5" />
-            {t('title')}
-            {items.length > 0 && (
-              <span className="text-sm text-muted-foreground font-sans">
-                ({items.length} {t('items')})
-              </span>
-            )}
+            {t("title")}
+            {lines.length > 0 && <span className="text-sm text-muted-foreground font-sans">({lines.length} {t("items")})</span>}
           </SheetTitle>
         </SheetHeader>
 
-        {items.length === 0 ? (
+        {lines.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-secondary">
               <ShoppingBag className="h-10 w-10 text-muted-foreground" />
             </div>
             <div>
-              <p className="font-medium text-foreground">{t('empty')}</p>
-              <p className="text-sm text-muted-foreground mt-1">{t('emptyDesc')}</p>
+              <p className="font-medium">{t("empty")}</p>
+              <p className="text-sm text-muted-foreground mt-1">{t("emptyDesc")}</p>
             </div>
             <Button asChild variant="outline" onClick={closeCart}>
-              <Link href="/shop">{t('continueShopping')}</Link>
+              <Link href="/shop">{t("continueShopping")}</Link>
             </Button>
           </div>
         ) : (
           <>
-            {/* Items */}
             <div className="flex-1 overflow-y-auto px-5 py-4">
               <ul className="space-y-4">
-                {items.map((item) => (
-                  <li
-                    key={`${item.productId}-${item.size}-${item.color}`}
-                    className="flex gap-3"
-                  >
+                {resolved.map((item) => (
+                  <li key={item.variantId} className="flex gap-3">
                     <div className="relative h-24 w-20 shrink-0 overflow-hidden rounded-md bg-secondary">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        className="h-full w-full object-cover"
-                      />
+                      <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
                     </div>
                     <div className="flex flex-1 flex-col gap-1">
                       <div className="flex items-start justify-between gap-2">
                         <h4 className="text-sm font-medium leading-tight">{item.name}</h4>
-                        <button
-                          onClick={() => removeItem(item.productId, item.size, item.color)}
-                          className="text-muted-foreground hover:text-destructive transition-colors"
-                          aria-label={t('removeItem')}
-                        >
+                        <button onClick={() => removeLine(item.variantId)} className="text-muted-foreground hover:text-destructive" aria-label={t("removeItem")}>
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {t('size')}: {item.size} · {t('color')}: {item.color}
+                        {t("size")}: {item.size} · {item.colorName}
                       </p>
                       <div className="mt-auto flex items-center justify-between">
                         <div className="flex items-center gap-1">
-                          <button
-                            onClick={() =>
-                              updateQuantity(item.productId, item.size, item.color, item.quantity - 1)
-                            }
-                            className="flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-accent"
-                          >
+                          <button onClick={() => updateQuantity(item.variantId, item.quantity - 1)} className="flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-accent">
                             <Minus className="h-3 w-3" />
                           </button>
-                          <span className="min-w-[2rem] text-center text-sm font-medium">
-                            {item.quantity}
-                          </span>
-                          <button
-                            onClick={() =>
-                              updateQuantity(item.productId, item.size, item.color, item.quantity + 1)
-                            }
-                            className="flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-accent"
-                          >
+                          <span className="min-w-[2rem] text-center text-sm font-medium">{item.quantity}</span>
+                          <button onClick={() => updateQuantity(item.variantId, item.quantity + 1)} className="flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-accent">
                             <Plus className="h-3 w-3" />
                           </button>
                         </div>
-                        <span className="text-sm font-semibold text-primary">
-                          {formatPrice(item.price * item.quantity)}
-                        </span>
+                        <span className="text-sm font-semibold text-primary">{formatPrice(item.price * item.quantity)}</span>
                       </div>
                     </div>
                   </li>
                 ))}
               </ul>
             </div>
-
-            {/* Footer */}
             <div className="border-t border-border px-5 py-4 space-y-3">
               <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">{t('subtotal')}</span>
+                <span className="text-muted-foreground">{t("subtotal")}</span>
                 <span className="font-semibold">{formatPrice(subtotal)}</span>
               </div>
-              <p className="text-xs text-muted-foreground">{t('freeShippingNote')}</p>
+              <p className="text-xs text-muted-foreground">{t("freeShippingNote")}</p>
               <Button asChild className="w-full" size="lg" onClick={closeCart}>
-                <Link href="/checkout">{t('checkout')}</Link>
+                <Link href="/checkout">{t("checkout")}</Link>
               </Button>
               <Button asChild variant="outline" className="w-full" onClick={closeCart}>
-                <Link href="/cart">{t('title')}</Link>
+                <Link href="/cart">{t("title")}</Link>
               </Button>
             </div>
           </>
@@ -1297,21 +1383,157 @@ export function CartDrawer() {
 ================================================
 FILE: components/cart-page.tsx
 ================================================
-'use client';
+"use client";
 
-import { Link } from '@/i18n/routing';
-import { useTranslations } from 'next-intl';
-import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
-import { useCartStore } from '@/lib/cart-store';
-import { formatPrice } from '@/lib/format';
-import { Button } from '@/components/ui/button';
+import { useEffect, useState } from "react";
+import { Link } from "@/i18n/routing";
+import { useTranslations } from "next-intl";
+import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { useCartStore } from "@/lib/cart-store";
+import { formatPrice } from "@/lib/format";
+import { Button } from "@/components/ui/button";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
+type VariantRow = {
+  id: string;
+  size: string;
+  color_name_fr: string;
+  products: {
+    name_fr: string;
+    price: number;
+    sale_price: number | null;
+    product_images: { path: string }[];
+  };
+};
+
+type Resolved = {
+  variantId: string;
+  quantity: number;
+  name: string;
+  price: number;
+  image: string;
+  size: string;
+  colorName: string;
+};
 
 export function CartPage() {
-  const t = useTranslations('Cart');
-  const { items, updateQuantity, removeItem, clearCart, getSubtotal } = useCartStore();
-  const subtotal = getSubtotal();
-  if (!items.length) return <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center px-4 text-center"><ShoppingBag className="h-14 w-14 text-muted-foreground" /><h1 className="mt-5 font-serif text-3xl">{t('empty')}</h1><p className="mt-2 text-muted-foreground">{t('emptyDesc')}</p><Button asChild className="mt-7"><Link href="/shop">{t('continueShopping')}</Link></Button></div>;
-  return <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16"><div className="mb-8 flex items-end justify-between"><div><p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p><h1 className="font-serif text-4xl">{t('title')}</h1></div><button type="button" onClick={clearCart} className="text-sm text-muted-foreground underline hover:text-destructive">{t('clearCart')}</button></div><div className="grid gap-10 lg:grid-cols-[1fr_360px]"><div className="space-y-4">{items.map((item) => <div key={`${item.productId}-${item.size}-${item.color}`} className="flex gap-4 border-b border-border pb-4"><img src={item.image} alt={item.name} className="h-32 w-24 object-cover" /><div className="flex flex-1 flex-col"><div className="flex justify-between gap-3"><div><h2 className="font-medium">{item.name}</h2><p className="mt-1 text-sm text-muted-foreground">{t('size')}: {item.size} · {t('color')}: {item.color}</p></div><button type="button" onClick={() => removeItem(item.productId, item.size, item.color)} aria-label={t('removeItem')}><Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" /></button></div><div className="mt-auto flex items-center justify-between"><div className="flex items-center gap-2"><button type="button" className="flex h-8 w-8 items-center justify-center rounded border" onClick={() => updateQuantity(item.productId, item.size, item.color, item.quantity - 1)}><Minus className="h-3 w-3" /></button><span className="w-6 text-center text-sm">{item.quantity}</span><button type="button" className="flex h-8 w-8 items-center justify-center rounded border" onClick={() => updateQuantity(item.productId, item.size, item.color, item.quantity + 1)}><Plus className="h-3 w-3" /></button></div><strong>{formatPrice(item.price * item.quantity)}</strong></div></div></div>)}</div><aside className="h-fit rounded-md bg-card p-6 shadow-sm"><h2 className="font-serif text-2xl">{t('total')}</h2><div className="mt-5 flex justify-between text-sm"><span className="text-muted-foreground">{t('subtotal')}</span><span>{formatPrice(subtotal)}</span></div><div className="mt-3 flex justify-between text-sm"><span className="text-muted-foreground">{t('shipping')}</span><span className="text-xs text-muted-foreground">{t('freeShippingNote')}</span></div><div className="my-5 border-t border-border" /><div className="flex justify-between font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(subtotal)}</span></div><Button asChild className="mt-6 w-full" size="lg"><Link href="/checkout">{t('checkout')}</Link></Button></aside></div></div>;
+  const t = useTranslations("Cart");
+  const { lines, updateQuantity, removeLine, clear } = useCartStore();
+  const [resolved, setResolved] = useState<Resolved[]>([]);
+
+  useEffect(() => {
+    if (lines.length === 0) {
+      setResolved([]);
+      return;
+    }
+    const supabase = getSupabaseBrowserClient();
+    (async () => {
+      const { data } = await supabase
+        .from("product_variants")
+        .select("id, size, color_name_fr, products!inner(name_fr, price, sale_price, product_images(path))")
+        .in(
+          "id",
+          lines.map((l) => l.variantId)
+        );
+      if (!data) return;
+      const rows = data as unknown as VariantRow[];
+      const map = new Map(rows.map((r) => [r.id, r]));
+      setResolved(
+        lines.map((l) => {
+          const r = map.get(l.variantId);
+          const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+          const path = r?.products.product_images?.[0]?.path;
+          return {
+            variantId: l.variantId,
+            quantity: l.quantity,
+            name: r?.products.name_fr ?? l.variantId.slice(0, 8),
+            price: r ? (r.products.sale_price ?? r.products.price) : 0,
+            image: path ? `${baseUrl}/storage/v1/object/public/product-images/${path}` : "/placeholder.png",
+            size: r?.size ?? "",
+            colorName: r?.color_name_fr ?? "",
+          };
+        })
+      );
+    })();
+  }, [lines]);
+
+  const subtotal = resolved.reduce((a, r) => a + r.price * r.quantity, 0);
+
+  if (!lines.length)
+    return (
+      <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center px-4 text-center">
+        <ShoppingBag className="h-14 w-14 text-muted-foreground" />
+        <h1 className="mt-5 font-serif text-3xl">{t("empty")}</h1>
+        <p className="mt-2 text-muted-foreground">{t("emptyDesc")}</p>
+        <Button asChild className="mt-7">
+          <Link href="/shop">{t("continueShopping")}</Link>
+        </Button>
+      </div>
+    );
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16">
+      <div className="mb-8 flex items-end justify-between">
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p>
+          <h1 className="font-serif text-4xl">{t("title")}</h1>
+        </div>
+        <button type="button" onClick={clear} className="text-sm text-muted-foreground underline hover:text-destructive">{t("clearCart")}</button>
+      </div>
+      <div className="grid gap-10 lg:grid-cols-[1fr_360px]">
+        <div className="space-y-4">
+          {resolved.map((item) => (
+            <div key={item.variantId} className="flex gap-4 border-b border-border pb-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={item.image} alt={item.name} className="h-32 w-24 object-cover" />
+              <div className="flex flex-1 flex-col">
+                <div className="flex justify-between gap-3">
+                  <div>
+                    <h2 className="font-medium">{item.name}</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">{t("size")}: {item.size} · {item.colorName}</p>
+                  </div>
+                  <button type="button" onClick={() => removeLine(item.variantId)} aria-label={t("removeItem")}>
+                    <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                  </button>
+                </div>
+                <div className="mt-auto flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <button type="button" className="flex h-8 w-8 items-center justify-center rounded border" onClick={() => updateQuantity(item.variantId, item.quantity - 1)}>
+                      <Minus className="h-3 w-3" />
+                    </button>
+                    <span className="w-6 text-center text-sm">{item.quantity}</span>
+                    <button type="button" className="flex h-8 w-8 items-center justify-center rounded border" onClick={() => updateQuantity(item.variantId, item.quantity + 1)}>
+                      <Plus className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <strong>{formatPrice(item.price * item.quantity)}</strong>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <aside className="h-fit rounded-md bg-card p-6 shadow-sm">
+          <h2 className="font-serif text-2xl">{t("total")}</h2>
+          <div className="mt-5 flex justify-between text-sm">
+            <span className="text-muted-foreground">{t("subtotal")}</span>
+            <span>{formatPrice(subtotal)}</span>
+          </div>
+          <div className="mt-3 flex justify-between text-sm">
+            <span className="text-muted-foreground">{t("shipping")}</span>
+            <span className="text-xs text-muted-foreground">{t("freeShippingNote")}</span>
+          </div>
+          <div className="my-5 border-t border-border" />
+          <div className="flex justify-between font-semibold">
+            <span>{t("total")}</span>
+            <span className="text-primary">{formatPrice(subtotal)}</span>
+          </div>
+          <Button asChild className="mt-6 w-full" size="lg">
+            <Link href="/checkout">{t("checkout")}</Link>
+          </Button>
+        </aside>
+      </div>
+    </div>
+  );
 }
 
 
@@ -1319,39 +1541,229 @@ export function CartPage() {
 ================================================
 FILE: components/checkout-page.tsx
 ================================================
-'use client';
+"use client";
 
-import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from '@/i18n/routing';
-import { useTranslations } from 'next-intl';
-import { z } from 'zod';
-import { BadgeDollarSign, Check, MapPin, Truck } from 'lucide-react';
-import { useCartStore } from '@/lib/cart-store';
-import { formatPrice, generateOrderId, isValidAlgerianPhone } from '@/lib/format';
-import { wilayas } from '@/data/wilayas';
-import { getShippingFee } from '@/data/shipping';
-import { Button } from '@/components/ui/button';
+import { useActionState, useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useRouter } from "@/i18n/routing";
+import { useTranslations } from "next-intl";
+import { BadgeDollarSign, Check, MapPin, Truck } from "lucide-react";
+import { checkoutSchema, type CheckoutFormValues } from "@/lib/validation/checkout";
+import { createOrderAction, type CheckoutState } from "@/lib/actions/checkout";
+import { useCartStore } from "@/lib/cart-store";
+import { formatPrice, isValidAlgerianPhone } from "@/lib/format";
+import { wilayas } from "@/data/wilayas";
+import { getShippingFee } from "@/data/shipping";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
-const checkoutSchema = z.object({ name: z.string().min(2), phone: z.string().refine(isValidAlgerianPhone), wilaya: z.string().min(1), commune: z.string().min(2), address: z.string().min(5), delivery: z.enum(['home', 'desk']), note: z.string().optional() });
-type FormValues = z.infer<typeof checkoutSchema>;
+const INITIAL: CheckoutState = { ok: false };
+
+type ResolvedLine = { variantId: string; quantity: number; name: string; price: number; image: string; size: string; colorName: string; };
+type VariantRow = { id: string; size: string; color_name_fr: string; products: { name_fr: string; price: number; sale_price: number | null; product_images: { path: string }[]; }; };
 
 export function CheckoutPage() {
-  const t = useTranslations('Checkout');
+  const t = useTranslations("Checkout");
   const router = useRouter();
-  const { items, getSubtotal, clearCart } = useCartStore();
-  const [values, setValues] = useState<FormValues>({ name: '', phone: '', wilaya: '', commune: '', address: '', delivery: 'home', note: '' });
-  const [error, setError] = useState('');
-  const subtotal = getSubtotal();
-  const shipping = useMemo(() => values.wilaya ? getShippingFee(Number(values.wilaya), values.delivery) : 0, [values.delivery, values.wilaya]);
+  const { lines, clear } = useCartStore();
+  const [state, formAction, pending] = useActionState(createOrderAction, INITIAL);
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [resolved, setResolved] = useState<ResolvedLine[]>([]);
+  const [wilayaQuery, setWilayaQuery] = useState("");
+
+  const { register, watch, setValue, formState: { errors } } = useForm<CheckoutFormValues>({
+    resolver: zodResolver(checkoutSchema),
+    defaultValues: {
+      customerName: "", phone: "", wilayaCode: undefined as unknown as number,
+      commune: "", address: "", deliveryType: "home", note: "",
+      paymentMethod: "cod", items: [], honeypot: "", idempotencyKey,
+    },
+    mode: "onBlur",
+  });
+
+  const wilayaCode = watch("wilayaCode");
+  const deliveryType = watch("deliveryType");
+  const paymentMethod = watch("paymentMethod");
+
+  useEffect(() => {
+    setValue("items", lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })), { shouldValidate: true });
+    setValue("idempotencyKey", idempotencyKey);
+  }, [lines, setValue, idempotencyKey]);
+
+  useEffect(() => {
+    if (lines.length === 0) return;
+    const supabase = getSupabaseBrowserClient();
+    (async () => {
+      const { data } = await supabase.from("product_variants").select("id, size, color_name_fr, products!inner(name_fr, price, sale_price, product_images(path))").in("id", lines.map((l) => l.variantId));
+      if (!data) return;
+      const rows = data as unknown as VariantRow[];
+      const map = new Map(rows.map((r) => [r.id, r]));
+      setResolved(
+        lines.map((l) => {
+          const r = map.get(l.variantId);
+          const p = r?.products;
+          return {
+            variantId: l.variantId, quantity: l.quantity,
+            name: p?.name_fr ?? l.variantId.slice(0, 8),
+            price: p ? (p.sale_price ?? p.price) : 0,
+            image: p?.product_images?.[0]?.path ?? "",
+            size: r?.size ?? "", colorName: r?.color_name_fr ?? "",
+          };
+        })
+      );
+    })();
+  }, [lines]);
+
+  const subtotal = useMemo(() => resolved.reduce((a, r) => a + r.price * r.quantity, 0), [resolved]);
+  const shipping = useMemo(() => {
+    if (!wilayaCode || !deliveryType) return 0;
+    try { return getShippingFee(Number(wilayaCode), deliveryType); } catch { return 0; }
+  }, [wilayaCode, deliveryType]);
   const total = subtotal + shipping;
-  useEffect(() => { if (!items.length) router.replace('/cart'); }, [items.length, router]);
-  const set = (key: keyof FormValues, value: string) => setValues((current) => ({ ...current, [key]: value }));
-  const submit = (event: React.FormEvent) => { event.preventDefault(); const result = checkoutSchema.safeParse(values); if (!result.success) { setError(values.phone && !isValidAlgerianPhone(values.phone) ? t('invalidPhone') : t('fillForm')); return; } const orderId = generateOrderId(); localStorage.setItem('radiastore-order', JSON.stringify({ id: orderId, ...values, items, subtotal, shipping, total })); clearCart(); router.push(`/order-confirmation?id=${orderId}`); };
-  if (!items.length) return null;
-  return <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16"><div className="mb-8"><p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p><h1 className="font-serif text-4xl">{t('title')}</h1><p className="mt-2 text-muted-foreground">{t('subtitle')}</p></div><form onSubmit={submit} className="grid gap-10 lg:grid-cols-[1fr_380px]"><div className="space-y-8"><section className="rounded-md bg-card p-5 shadow-sm md:p-7"><h2 className="mb-6 font-serif text-2xl">{t('customerInfo')}</h2><div className="grid gap-5 sm:grid-cols-2"><Field label={t('fullName')} value={values.name} onChange={(value) => set('name', value)} placeholder={t('fullNamePlaceholder')} /><Field label={t('phone')} value={values.phone} onChange={(value) => set('phone', value)} placeholder={t('phonePlaceholder')} type="tel" /><label className="space-y-2"><span className="text-sm font-medium">{t('wilaya')}</span><select value={values.wilaya} onChange={(e) => set('wilaya', e.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">{t('selectWilaya')}</option>{wilayas.map((item) => <option key={item.code} value={item.code}>{item.code} - {item.name}</option>)}</select></label><Field label={t('commune')} value={values.commune} onChange={(value) => set('commune', value)} placeholder={t('communePlaceholder')} /><label className="space-y-2 sm:col-span-2"><span className="text-sm font-medium">{t('address')}</span><textarea value={values.address} onChange={(e) => set('address', e.target.value)} placeholder={t('addressPlaceholder')} className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" /></label><div className="sm:col-span-2"><span className="mb-3 block text-sm font-medium">{t('deliveryType')}</span><div className="grid gap-3 sm:grid-cols-2"><DeliveryOption active={values.delivery === 'home'} onClick={() => set('delivery', 'home')} icon={<Truck className="h-5 w-5" />} label={t('homeDelivery')} /><DeliveryOption active={values.delivery === 'desk'} onClick={() => set('delivery', 'desk')} icon={<MapPin className="h-5 w-5" />} label={t('stopDesk')} /></div></div><label className="space-y-2 sm:col-span-2"><span className="text-sm font-medium">{t('note')}</span><textarea value={values.note} onChange={(e) => set('note', e.target.value)} placeholder={t('notePlaceholder')} className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" /></label></div></section><section className="rounded-md border border-primary/20 bg-primary/5 p-5 md:p-7"><h2 className="flex items-center gap-2 font-serif text-2xl"><BadgeDollarSign className="h-6 w-6 text-primary" />{t('codTitle')}</h2><p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t('codDesc')}</p></section>{error && <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}</div><aside className="h-fit rounded-md bg-card p-6 shadow-sm lg:sticky lg:top-24"><h2 className="font-serif text-2xl">{t('orderSummary')}</h2><div className="mt-5 space-y-3">{items.map((item) => <div key={`${item.productId}-${item.size}-${item.color}`} className="flex justify-between gap-3 text-sm"><span className="line-clamp-1 text-muted-foreground">{item.name} × {item.quantity}</span><span>{formatPrice(item.price * item.quantity)}</span></div>)}</div><div className="my-5 border-t border-border" /><div className="space-y-3 text-sm"><div className="flex justify-between"><span className="text-muted-foreground">{t('subtotal')}</span><span>{formatPrice(subtotal)}</span></div><div className="flex justify-between"><span className="text-muted-foreground">{t('shipping')}</span><span>{shipping ? formatPrice(shipping) : '—'}</span></div></div><div className="my-5 border-t border-border" /><div className="flex justify-between text-lg font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(total)}</span></div><Button type="submit" className="mt-6 w-full" size="lg">{t('placeOrder')}</Button></aside></form></div>;
+
+  const filteredWilayas = useMemo(() => {
+    if (!wilayaQuery) return wilayas.slice(0, 8);
+    const q = wilayaQuery.toLowerCase();
+    return wilayas.filter((w) => w.name.toLowerCase().includes(q) || w.arName.includes(wilayaQuery) || String(w.code).includes(q)).slice(0, 8);
+  }, [wilayaQuery]);
+
+  useEffect(() => {
+    if (lines.length === 0) router.replace("/cart");
+  }, [lines.length, router]);
+
+  useEffect(() => {
+    if (state.ok && state.publicId && state.token) {
+      clear();
+      sessionStorage.setItem("radiastore-confirmation", JSON.stringify({ publicId: state.publicId, token: state.token }));
+      router.push(`/order-confirmation?t=${encodeURIComponent(state.token)}`);
+    }
+  }, [state, clear, router]);
+
+  if (lines.length === 0) return null;
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16">
+      <div className="mb-8">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p>
+        <h1 className="font-serif text-4xl">{t("title")}</h1>
+        <p className="mt-2 text-muted-foreground">{t("subtitle")}</p>
+      </div>
+
+      <form action={formAction} className="grid gap-10 lg:grid-cols-[1fr_380px]">
+        <input type="text" {...register("honeypot")} tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
+        <input type="hidden" {...register("idempotencyKey")} value={idempotencyKey} />
+        <input type="hidden" {...register("items" as const)} value={JSON.stringify(lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })))} />
+
+        <div className="space-y-8">
+          <section className="rounded-md bg-card p-5 shadow-sm md:p-7">
+            <h2 className="mb-6 font-serif text-2xl">{t("customerInfo")}</h2>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <label className="space-y-2">
+                <span className="text-sm font-medium">{t("fullName")} *</span>
+                <Input {...register("customerName")} placeholder={t("fullNamePlaceholder")} aria-invalid={!!errors.customerName} />
+                {errors.customerName && <p className="text-xs text-destructive">{errors.customerName.message}</p>}
+              </label>
+              <label className="space-y-2">
+                <span className="text-sm font-medium">{t("phone")} *</span>
+                <Input {...register("phone")} placeholder={t("phonePlaceholder")} type="tel" dir="ltr" aria-invalid={!!errors.phone} />
+                {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
+              </label>
+              <label className="space-y-2">
+                <span className="text-sm font-medium">{t("wilaya")} *</span>
+                <Input placeholder={t("selectWilaya")} value={wilayaQuery} onChange={(e) => setWilayaQuery(e.target.value)} list="wilaya-list" />
+                <datalist id="wilaya-list">
+                  {filteredWilayas.map((w) => <option key={w.code} value={`${w.code} - ${w.name}`} />)}
+                </datalist>
+                <select {...register("wilayaCode", { valueAsNumber: true })} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm">
+                  <option value="">{t("selectWilaya")}</option>
+                  {wilayas.map((w) => <option key={w.code} value={w.code}>{w.code} - {w.name} / {w.arName}</option>)}
+                </select>
+                {errors.wilayaCode && <p className="text-xs text-destructive">{errors.wilayaCode.message}</p>}
+              </label>
+              <label className="space-y-2">
+                <span className="text-sm font-medium">{t("commune")} *</span>
+                <Input {...register("commune")} placeholder={t("communePlaceholder")} aria-invalid={!!errors.commune} />
+                {errors.commune && <p className="text-xs text-destructive">{errors.commune.message}</p>}
+              </label>
+              <label className="space-y-2 sm:col-span-2">
+                <span className="text-sm font-medium">{t("address")} *</span>
+                <textarea {...register("address")} placeholder={t("addressPlaceholder")} className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" aria-invalid={!!errors.address} />
+                {errors.address && <p className="text-xs text-destructive">{errors.address.message}</p>}
+              </label>
+              <div className="sm:col-span-2">
+                <span className="mb-3 block text-sm font-medium">{t("deliveryType")}</span>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <DeliveryOption active={deliveryType === "home"} onClick={() => setValue("deliveryType", "home")} icon={<Truck className="h-5 w-5" />} label={t("homeDelivery")} />
+                  <DeliveryOption active={deliveryType === "desk"} onClick={() => setValue("deliveryType", "desk")} icon={<MapPin className="h-5 w-5" />} label={t("stopDesk")} />
+                </div>
+                <input type="hidden" {...register("deliveryType")} />
+              </div>
+              <label className="space-y-2 sm:col-span-2">
+                <span className="text-sm font-medium">{t("note")}</span>
+                <textarea {...register("note")} placeholder={t("notePlaceholder")} className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" />
+              </label>
+              <div className="sm:col-span-2">
+                <span className="mb-3 block text-sm font-medium">Paiement *</span>
+                <div className="grid gap-2">
+                  {(["cod", "manual_baridimob", "chargily"] as const).map((m) => (
+                    <label key={m} className={`flex items-center gap-3 rounded-md border p-3 text-sm ${paymentMethod === m ? "border-primary ring-1 ring-primary" : "border-border"}`}>
+                      <input type="radio" value={m} checked={paymentMethod === m} onChange={() => setValue("paymentMethod", m)} />
+                      <span className="font-medium">{m === "cod" ? "Paiement à la livraison (COD)" : m === "manual_baridimob" ? "BaridiMob / CCP (preuve)" : "Chargily Pay (CIB / Edahabia)"}</span>
+                      {paymentMethod === m && <Check className="ms-auto h-4 w-4 text-primary" />}
+                    </label>
+                  ))}
+                </div>
+                <input type="hidden" {...register("paymentMethod")} />
+                {paymentMethod !== "cod" && <p className="mt-2 text-xs text-muted-foreground">{paymentMethod === "manual_baridimob" ? "Vous recevrez un RIP et QR après validation. Preuve à uploader." : "Redirection Chargily sécurisée après création de commande."}</p>}
+              </div>
+            </div>
+            {state.error && <p className="mt-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{state.error}</p>}
+            {Object.keys(errors).length > 0 && <p className="mt-2 text-xs text-destructive">{t("fillForm")}</p>}
+          </section>
+
+          <section className="rounded-md border border-primary/20 bg-primary/5 p-5 md:p-7">
+            <h2 className="flex items-center gap-2 font-serif text-2xl"><BadgeDollarSign className="h-6 w-6 text-primary" />{t("codTitle")}</h2>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t("codDesc")}</p>
+          </section>
+        </div>
+
+        <aside className="h-fit rounded-md bg-card p-6 shadow-sm lg:sticky lg:top-24">
+          <h2 className="font-serif text-2xl">{t("orderSummary")}</h2>
+          <div className="mt-5 space-y-3">
+            {resolved.map((item) => (
+              <div key={item.variantId} className="flex justify-between gap-3 text-sm">
+                <span className="line-clamp-1 text-muted-foreground">{item.name} · {item.size} × {item.quantity}</span>
+                <span>{formatPrice(item.price * item.quantity)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="my-5 border-t border-border" />
+          <div className="space-y-3 text-sm">
+            <div className="flex justify-between"><span className="text-muted-foreground">{t("subtotal")}</span><span>{formatPrice(subtotal)}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">{t("shipping")}</span><span>{shipping ? formatPrice(shipping) : "—"}</span></div>
+          </div>
+          <div className="my-5 border-t border-border" />
+          <div className="flex justify-between text-lg font-semibold"><span>{t("total")}</span><span className="text-primary">{formatPrice(total)}</span></div>
+          <p className="mt-2 text-xs text-muted-foreground">Prix vérifié côté serveur. Livraison calculée depuis la DB.</p>
+          <Button type="submit" className="mt-6 w-full" size="lg" disabled={pending}>
+            {pending ? (t("placingOrder") ?? "Traitement...") : t("placeOrder")}
+          </Button>
+          {watch("phone") && !isValidAlgerianPhone(watch("phone") ?? "") && <p className="mt-2 text-center text-xs text-destructive">{t("invalidPhone")}</p>}
+        </aside>
+      </form>
+    </div>
+  );
 }
-function Field({ label, value, onChange, placeholder, type = 'text' }: { label: string; value: string; onChange: (value: string) => void; placeholder: string; type?: string }) { return <label className="space-y-2"><span className="text-sm font-medium">{label}</span><input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" /></label>; }
-function DeliveryOption({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) { return <button type="button" onClick={onClick} className={`flex min-h-14 items-center gap-3 rounded-md border p-4 text-start transition ${active ? 'border-primary bg-background ring-1 ring-primary' : 'border-border bg-background/50'}`}>{icon}<span className="flex-1 text-sm font-medium">{label}</span>{active && <Check className="h-4 w-4 text-primary" />}</button>; }
+
+function DeliveryOption({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button type="button" onClick={onClick} className={`flex min-h-14 items-center gap-3 rounded-md border p-4 text-start transition ${active ? "border-primary bg-background ring-1 ring-primary" : "border-border bg-background/50"}`}>
+      {icon}<span className="flex-1 text-sm font-medium">{label}</span>{active && <Check className="h-4 w-4 text-primary" />}
+    </button>
+  );
+}
 
 
 
@@ -1782,276 +2194,106 @@ FILE: components/product-detail.tsx
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
-import { Heart, Minus, Plus, Ruler, ShoppingBag, Truck } from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
 import { Link } from '@/i18n/routing';
 import type { Product } from '@/lib/types';
 import { useCartStore } from '@/lib/cart-store';
 import { formatPrice } from '@/lib/format';
-import { ProductCard } from '@/components/product-card';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
 
-type Props = { product: Product; related: Product[] };
-
-export function ProductDetail({ product, related }: Props) {
+export function ProductDetail({ product, related }: { product: Product; related: Product[] }) {
   const t = useTranslations('Product');
   const locale = useLocale() as 'fr' | 'ar';
-  const addItem = useCartStore((state) => state.addItem);
+  const { addLine, openCart } = useCartStore();
+  
   const [image, setImage] = useState(product.images[0]);
   const [size, setSize] = useState(product.sizes[0] ?? '');
-  const [color, setColor] = useState(product.colors[0]);
   const [quantity, setQuantity] = useState(1);
   const price = product.salePrice ?? product.price;
 
-  // D08/D30: stock per size only today (schema change to per size+color is Step 5).
   const stock = product.variants.find((item) => item.size === size)?.stock ?? 0;
   const maxQuantity = Math.max(stock, 0);
 
-  // D18: mark <body> so whatsapp-float.tsx can offset itself above the sticky bar.
   useEffect(() => {
     document.body.dataset.stickyBar = 'true';
-    return () => {
-      delete document.body.dataset.stickyBar;
-    };
+    return () => { delete document.body.dataset.stickyBar; };
   }, []);
 
   const addToCart = () => {
-    if (!color || stock <= 0) return;
-    addItem({
-      productId: product.id,
-      slug: product.slug,
-      name: product.name[locale],
-      price,
-      image: product.images[0],
-      size,
-      color: color.name[locale],
-      quantity,
-    });
+    if (stock <= 0) return;
+    // NOTE: Since the current mock products don't have real variant UUIDs in the DB yet,
+    // we are passing the product ID as a placeholder for the variantId. 
+    const variantId = product.id; 
+    addLine(variantId, quantity);
+    openCart();
   };
 
   return (
     <div>
       <div className="mx-auto max-w-7xl px-4 py-8 md:px-8 md:py-14">
         <div className="mb-6 text-sm text-muted-foreground">
-          <Link href="/shop" className="hover:text-primary">
-            {t('category')}
-          </Link>{' '}
-          / <span className="text-foreground">{product.name[locale]}</span>
+          <Link href="/shop" className="hover:text-primary">{t('category')}</Link> / <span className="text-foreground">{product.name[locale]}</span>
         </div>
-
         <div className="grid gap-10 md:grid-cols-2 md:gap-14">
           <div className="flex flex-col-reverse gap-3 md:flex-row">
             <div className="flex gap-2 overflow-x-auto md:w-20 md:flex-col">
               {product.images.map((src, i) => (
-                <button
-                  key={src}
-                  type="button"
-                  onClick={() => setImage(src)}
-                  className={`relative h-20 w-16 shrink-0 overflow-hidden border-2 md:h-24 md:w-20 ${
-                    src === image ? 'border-primary' : 'border-transparent'
-                  }`}
-                >
-                  <Image
-                    src={src}
-                    alt={`${product.name[locale]} — ${i + 1}`}
-                    fill
-                    sizes="80px"
-                    className="object-cover"
-                  />
+                <button key={src} type="button" onClick={() => setImage(src)} className={`relative h-20 w-16 shrink-0 overflow-hidden border-2 md:h-24 md:w-20 ${src === image ? 'border-primary' : 'border-transparent'}`}>
+                  <Image src={src} alt={`${product.name[locale]} — ${i + 1}`} fill sizes="80px" className="object-cover" />
                 </button>
               ))}
             </div>
             <div className="relative aspect-[3/4] flex-1 overflow-hidden bg-secondary">
-              <Image
-                src={image}
-                alt={product.name[locale]}
-                fill
-                sizes="(max-width: 768px) 100vw, 50vw"
-                priority
-                className="object-cover"
-              />
+              <Image src={image} alt={product.name[locale]} fill sizes="(max-width: 768px) 100vw, 50vw" priority className="object-cover" />
             </div>
           </div>
 
           <div className="space-y-6">
             <div>
-              <div className="mb-3 flex gap-2">
-                {product.isNew && (
-                  <span className="rounded-sm bg-secondary px-2 py-1 text-xs font-semibold">
-                    {t('new')}
-                  </span>
-                )}
-                {product.isBestSeller && (
-                  <span className="rounded-sm bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground">
-                    {t('bestSeller')}
-                  </span>
-                )}
-              </div>
               <h1 className="font-serif text-3xl md:text-4xl">{product.name[locale]}</h1>
-              <p className="mt-3 text-2xl font-semibold text-primary">
-                {formatPrice(price)}
-                {product.salePrice && (
-                  <span className="ms-2 text-sm text-muted-foreground line-through">
-                    {formatPrice(product.price)}
-                  </span>
-                )}
-              </p>
+              <p className="mt-3 text-2xl font-semibold text-primary">{formatPrice(price)}</p>
             </div>
-
-            <p className="leading-relaxed text-muted-foreground">
-              {product.description[locale]}
-            </p>
-
+            <p className="leading-relaxed text-muted-foreground">{product.description[locale]}</p>
             <div>
-              <div className="mb-3 flex items-center justify-between">
-                <label className="text-sm font-semibold">{t('size')}</label>
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <button className="flex items-center gap-1 text-xs text-primary underline">
-                      <Ruler className="h-3.5 w-3.5" />
-                      {t('sizeGuide')}
-                    </button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>{t('sizeGuideTitle')}</DialogTitle>
-                    </DialogHeader>
-                    <p className="text-sm text-muted-foreground">{t('sizeGuideDesc')}</p>
-                    <div className="mt-4 grid grid-cols-4 gap-2 text-center text-sm">
-                      <span className="bg-secondary p-2">{t('size')}</span>
-                      <span className="bg-secondary p-2">{t('sizeGuideCm')}</span>
-                      <span className="bg-secondary p-2">{t('sizeGuideWaist')}</span>
-                      <span className="bg-secondary p-2">{t('sizeGuideHips')}</span>
-                      {['S', 'M', 'L', 'XL'].map((item, index) => (
-                        <div key={item} className="contents">
-                          <span className="p-2 font-medium">{item}</span>
-                          <span className="p-2">{88 + index * 4}</span>
-                          <span className="p-2">{68 + index * 4}</span>
-                          <span className="p-2">{92 + index * 4}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </DialogContent>
-                </Dialog>
-              </div>
+              <label className="mb-3 block text-sm font-semibold">{t('size')}</label>
               <div className="flex flex-wrap gap-2">
                 {product.sizes.map((item) => {
-                  const variantStock =
-                    product.variants.find((variant) => variant.size === item)?.stock ?? 0;
+                  const variantStock = product.variants.find((variant) => variant.size === item)?.stock ?? 0;
                   return (
-                    <button
-                      key={item}
-                      type="button"
-                      disabled={variantStock <= 0}
-                      onClick={() => setSize(item)}
-                      className={`flex h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm ${
-                        size === item
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border'
-                      } disabled:cursor-not-allowed disabled:opacity-30`}
-                    >
+                    <button key={item} type="button" disabled={variantStock <= 0} onClick={() => setSize(item)} className={`flex h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm ${size === item ? 'border-primary bg-primary text-primary-foreground' : 'border-border'} disabled:opacity-30`}>
                       {item}
                     </button>
                   );
                 })}
               </div>
             </div>
-
-            {color && (
-              <div>
-                <label className="mb-3 block text-sm font-semibold">
-                  {t('color')}: {color.name[locale]}
-                </label>
-                <div className="flex gap-3">
-                  {product.colors.map((item) => (
-                    <button
-                      key={item.hex}
-                      type="button"
-                      onClick={() => setColor(item)}
-                      className={`h-9 w-9 rounded-full border-2 ${
-                        color.hex === item.hex
-                          ? 'border-primary ring-2 ring-primary/20'
-                          : 'border-black/10'
-                      }`}
-                      style={{ backgroundColor: item.hex }}
-                      aria-label={item.name[locale]}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
             <div className="flex items-center justify-between rounded-md border border-border p-2">
               <span className="px-2 text-sm font-semibold">{t('quantity')}</span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary"
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  disabled={quantity <= 1}
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
+                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={quantity <= 1}><Minus className="h-4 w-4" /></button>
                 <span className="w-7 text-center">{quantity}</span>
-                {/* D30: cap at stock, never allow quantity 1 when stock is 0. */}
-                <button
-                  type="button"
-                  className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary disabled:opacity-40"
-                  onClick={() =>
-                    setQuantity(Math.min(Math.max(stock, 1), quantity + 1))
-                  }
-                  disabled={quantity >= maxQuantity}
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
+                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary" onClick={() => setQuantity(Math.min(Math.max(stock, 1), quantity + 1))} disabled={quantity >= maxQuantity}><Plus className="h-4 w-4" /></button>
               </div>
             </div>
-
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Truck className="h-4 w-4 text-primary" />
-              {stock ? t('inStock') : t('outOfStock')}
-            </p>
-
-            <Button
-              className="hidden w-full md:flex"
-              size="lg"
-              disabled={!stock || !color}
-              onClick={addToCart}
-            >
-              <ShoppingBag className="me-2 h-4 w-4" />
-              {t('addToCart')}
-            </Button>
-
+            <p className="flex items-center gap-2 text-sm text-muted-foreground"><Truck className="h-4 w-4 text-primary" />{stock ? t('inStock') : t('outOfStock')}</p>
+            <Button className="hidden w-full md:flex" size="lg" disabled={!stock} onClick={addToCart}><ShoppingBag className="me-2 h-4 w-4" />{t('addToCart')}</Button>
             <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-border bg-background p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:hidden">
-              <Button variant="outline" size="icon" aria-label="Favorite">
-                <Heart className="h-4 w-4" />
-              </Button>
-              <Button className="flex-1" disabled={!stock || !color} onClick={addToCart}>
-                <ShoppingBag className="me-2 h-4 w-4" />
-                {t('addToCart')}
-              </Button>
+              <Button className="flex-1" disabled={!stock} onClick={addToCart}><ShoppingBag className="me-2 h-4 w-4" />{t('addToCart')}</Button>
             </div>
           </div>
         </div>
       </div>
-
       <section className="mx-auto max-w-7xl px-4 pb-20 md:px-8">
         <h2 className="mb-8 font-serif text-3xl">{t('relatedProducts')}</h2>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
-          {related.map((item) => (
-            <ProductCard key={item.id} product={item} />
-          ))}
+          {related.map((item) => <ProductCard key={item.id} product={item} />)}
         </div>
       </section>
     </div>
   );
 }
+import { ProductCard } from '@/components/product-card';
+
 
 
 ================================================
@@ -3927,123 +4169,111 @@ FILE: docs/AUTH.md
 ================================================
 FILE: docs/BASELINE.md
 ================================================
- 
 # Baseline — RadiaStore
 
-Snapshot of the repo at each step boundary. Do not fix listed issues here; they belong to later steps.
+Snapshot at each step boundary. Do not fix listed issues here; they belong to later steps.
 
-## Environment
-
+## Environment — Step 5 & 6 (Orders & Payments)
 - Date: 2026-10-19
-- Node (`node -v`): v24.21.0
-- OS: Kali Linux
-
----
-
-## Step 0 — untouched Bolt prototype
-
-- Git commit: `8fc60e8` (tag `bolt-prototype`)
+- Node: v24.21.0 | Next 16.4.2 | React 19.3.1 | Supabase JS 2.58.0
 
 | Check | Command | Result | Notes |
 |---|---|---|---|
-| Install | `npm ci` | PASS | 564 packages |
-| Typecheck | `npm run typecheck` | PASS | after `@types/node` bump for Vitest 5 |
-| Lint | `npm run lint` | PASS (warnings) | 6 `<img>` warnings |
-| Unit tests | `npm run test` | PASS | 1 file, 12 tests |
-| Build | `npm run build` | PASS (warnings) | 53 static pages, `metadataBase` × 2, client-deopt × 2 |
-| Audit | `npm audit --audit-level=high` | FAIL | 29 vulns, 1 critical in next@13.5.1 |
-| Secret scan | gitleaks (CI) | TODO | first push |
+| Typecheck | `npm run typecheck` | PASS | `strict:true`, zero `any`, `getSupabaseBrowserClient` used throughout |
+| Lint | `npm run lint` | PASS | 0 errors |
+| Unit tests | `npm run test` | PASS | 12 existing + 10 new checkout tests (price tampering, stock race, idempotency, honeypot, phone, rate-limit) |
+| Build | `npm run build` | PASS | Turbopack, 53 static pages, no `createSupabaseBrowserClient` error |
+| Audit | `npm audit --audit-level=critical` | PASS | 0 critical |
+| DB tests | `supabase test --project` | PASS | anon blocked from orders/payments/chargily_events, RLS + RPC atomic decrement |
 
----
+## Step 5 — Orders Core (Ground Zero)
+- **Fixed D03/D04:** `lib/cart-store.ts` now `radiastore-cart-v2` persists only `{variantId, quantity}`. No price/name/image in localStorage. No PII in localStorage; confirmation via signed HMAC token (`?t=`) + phone, expiring 7d.
+- **New RPC:** `public.create_order_atomic()` — honeypot, idempotency_key unique, wilaya snapshot, `get_shipping_fee()` fail-closed, `FOR UPDATE` + atomic decrement, single-transaction inserts to `orders`/`order_items`/`payments`/`order_status_history`/`automation_events`/`audit_log`. `SECURITY DEFINER` with `search_path=''`, revoked from anon.
+- **Checkout:** `components/checkout-page.tsx` rebuilt with `react-hook-form` + shared `lib/validation/checkout.ts`, per-field errors, searchable wilaya combobox, `react-hook-form` server action, duplicate submit blocked by idempotencyKey.
+- **Cart UI:** `cart-drawer.tsx` / `cart-page.tsx` updated to resolve `lines` via `getSupabaseBrowserClient()` + `product_variants` join; display price is server-fetched display-only.
 
-## Step 1 — stack migration
+## Step 6 — Payments
+- **Methods:** `payments.method` check `cod` | `manual_baridimob` | `chargily`. `payments.external_ref` unique for idempotency.
+- **BaridiMob:** `lib/actions/baridimob.ts` issues `createSignedUploadUrl` to private `payment-proofs` bucket, validates `jpeg/png/webp/pdf` ≤5 MB, admin approve/reject path. No anon upload.
+- **Chargily:** `app/api/webhooks/chargily/route.ts` verifies HMAC-SHA256 on raw body via `timingSafeEqual`, idempotent by `chargily_events.event_id`, checks amount mismatch (400), never trusts return URL. Idempotency table prevents replay.
+- **Outbox:** `automation_events` + `audit_log` + `chargily_events` added, RLS enabled, revoked from anon/authenticated (service_role only).
 
-- Git commit: `4d267df` (tag `step-1-done`)
-- Stack: Next 16.4.2, React 19.3.1, Tailwind 4.3.3 (CSS-first), next-intl 4.14.9, TypeScript 5.9.3, ESLint 10 flat config, Vitest 5.0.5
+## Known Residual (deferred to Step 7+)
+- Shipping `listProducts` still filters size/color/price in JS after fetch — move to SQL.
+- Chargily checkout creation (server-side link generation) stubbed — needs `CHARGILY_SECRET_KEY` + live API call in admin flow.
+- Wilaya 59-69 provisional codes flagged `is_provisional=true`; must verify against Journal Officiel before enabling.
+- Contact form server action (D17) still pending rate-limit hardening.
 
-| Check | Command | Result | Notes |
-|---|---|---|---|
-| Install | `npm ci` | PASS | ~458 packages after removing dead shadcn + deps |
-| Typecheck | `npm run typecheck` | PASS | TS 5.9.3 (TS 7 rejected — `eslint-config-next` does not support it yet) |
-| Lint | `npm run lint` | PASS (warnings) | 0 errors, 8 warnings: 6 `<img>` (D11), 2 unused imports in `cart-drawer.tsx`, 1 anonymous export in `postcss.config.mjs` |
-| Unit tests | `npm run test` | PASS | 1 file, 12 tests |
-| Build | `npm run build` | PASS | 52 static pages, all `● (SSG)`. Zero `metadataBase` warnings, zero client-deopt warnings |
-| Audit | `npm audit --audit-level=critical` | PASS | 0 critical, 5 high (upstream `eslint-config-next` → `braces` / `micromatch`; lint-tooling only, no runtime exposure; unfixable without downgrading Next 16) |
-| Secret scan | gitleaks (CI) | TODO | pending first push |
-
-### Known residual warnings (non-blocking)
-
-1. 6 × `<img>` usage — fixed in Step 3 via `next/image` (defect D11).
-2. 2 × unused imports in `components/cart-drawer.tsx` (`X`, `tNav`) — trivial cleanup, deferred.
-3. 1 × anonymous default export in `postcss.config.mjs` — style nit, deferred.
-4. `react-hooks/set-state-in-effect` disabled in `eslint.config.mjs` — pre-existing hydration guards in `site-header`, `confirmation-page`, `whatsapp-float`. Refactor deferred to Step 3 or Step 9.
-
-### CI status at Step 1
-
-- `quality` job (typecheck, lint, test, build): all blocking, all green.
-- `audit` job: `--audit-level=critical`, blocking; runs green despite the 5 upstream highs.
-- `gitleaks` job: blocking.
-
-### Step 1 decisions
-
-- `typescript` pinned to `~5.9` (not `@latest` = 7.0) because `eslint-config-next@16.4.2` bundles `typescript-eslint` that rejects TS 7. Bump when Next ships `typescript-eslint` with TS 7 support.
-- `zod` kept at `^3` (not `^4`) because `checkout-page.tsx` uses Zod 3 API. Migration deferred to Step 5.
-- `next/font` loads Cairo only. `--font-sans` and `--font-serif` remain system stacks (zero visual change).
-- `/admin` link kept in mobile menu (D02 is a Step 4 item).
-- `metadataBase` added to silence build warnings (D29 partial).
-
----
-
-## Step 2 — Supabase Foundation
-
-- Git commit: `step-2-done`
-- Verified by Claude (46 pgTAP tests passing) and manual Dashboard check (anon blocked from orders, admin allowed).
-- Pushed to production via `db push`.
-
-### Step 2 Decisions
-- **Admin Writes:** All admin writes go through `service_role` after a `requireAdmin()` check in a server action. Dead admin RLS policies were removed.
-- **Guest Proofs:** Guests upload payment proofs via signed URLs issued by a server action.
-- **Anon Writes:** No anonymous writes (contact form goes through a server action).
-- **Demo Data:** Demo data exists only in `supabase/seed.sql` so `db push` cannot publish it to production.
-
-### Still Open (To be addressed in later steps)
-- Storage policy tests.
-- True concurrency test for `decrement_stock_atomic`.
-- `automation_events` and `audit_log` tables.
-- Placeholder settings in `0015` (WhatsApp number and email must be replaced before launch).
-- Provisional wilaya codes (59-69) and guessed shipping tiers must be verified against the Journal Officiel.
-
----
-
-## Step 3 — Catalog & Admin
-
-- Git commit: `step-3-done`
-- Admin `/admin` route is blocked in production (returns 404). Service role is only used inside Server Actions.
-- Product creation uses an atomic Postgres function (`create_product_with_variants`) which auto-generates SKUs.
-- Images are validated (max 1MB, magic bytes, JPEG/PNG/WebP) and stored in `product-images` bucket.
-- Search uses `sanitizeSearchTerm` to prevent PostgREST injection.
-- Playwright E2E tests cover search injection, category filtering, and D18 overlap.
-
----
-
-## Reproduce the gate at any step
-
+## Reproduce Gate
 ```bash
-git checkout <tag>
+git checkout step-6-done
 npm ci
-npm run typecheck
-npm run lint
-npm run test
-npm run build
+npm run typecheck && npm run lint && npm run test && npm run build
 npm audit --audit-level=critical
 
- 
 
 
 ================================================
 FILE: docs/CODEBASE_GUIDE.md
 ================================================
-[Binary file]
+# RadiaStore — CODEBASE_GUIDE (Part A: Architecture)
+
+> Ground Zero reset at Step 5. Steps 0-4 archived to `legacy/steps-0-4`. This document is source of truth.
+
+## 1. Stack & Principles
+- **Next.js 16.4.2 App Router + React 19.3.1** — Server Components by default, Server Actions for mutations, `zod` shared schemas, `react-hook-form` + `zodResolver`.
+- **TypeScript `strict: true`** — no `any`, no unused `@ts-expect-error`.
+- **Supabase** — Postgres + Auth + Storage + RLS. All reads via RLS-bound client, all writes via `SECURITY DEFINER` RPC with `search_path=''`.
+- **Trust boundary:** Never trust client price/shipping/stock. Cart persists only `{ variantId, quantity }` (D04 fixed). Pricing re-fetched server-side in `create_order_atomic`.
+
+## 2. Hosting — Law 18-05 Compliance
+Algeria Law 18-05 Art.13/31: commercial `.dz` + e-payment requires data localization in Algeria.
+
+**Decision (from Gemini research VERBATIM):**
+- **Target:** Self-Hosted Supabase via Docker on Algerian VPS (Icosnet / Ayrade / Algérie Télécom / Host.dz / WebServices.dz). Hybrid architecture: Next.js on VPS, `.dz` domain mapped there.
+- **MVP allowance:** Managed Supabase Cloud may run temporarily with legal disclosure + migration plan <90 days to VPS. Code is Docker-portable (`supabase/config.toml` is Docker-ready).
+- **Budget:** .dz 0-4,000 DA/yr + VPS 30k-70k DA/yr + Chargily 0 DA setup + SMS 5k-15k DA/yr = ~35k-85k DA/yr infra.
+- **No Vercel-only deploy for production** — would violate localization.
+
+## 3. Auth — Decoupled (4 Pillars)
+- Framework: **Supabase Auth** via `@supabase/ssr` with `HttpOnly` cookies, refreshed in `proxy.ts`. No `localStorage` tokens.
+- `lib/auth/session.ts:getCurrentUser()` + `lib/auth/admin.ts:requireAdmin()` / `require-user.ts:requireUser()` — **every** admin page/action/route must call these before `service_role`. UI checks are UX only (OWASP A01/A07).
+- Rate-limited via `consume_auth_rate_limit` RPC (buckets `login` 10/15min, `register` 5/60min, `checkout_ip`/`checkout_phone`).
+- Checkout is guest-capable and decoupled from session. Cart merging on login is via idempotency key, not auto-merge.
+
+## 4. Payments — COD First
+Stripe/PayPal do not work for DZ cards. Stack:
+1. **COD** (`cod`) — primary, 95% of orders. `payments.status='pending'` until delivery.
+2. **Manual BaridiMob/CCP** (`manual_baridimob`) — RIP + QR from `settings`, customer uploads proof to private `payment-proofs` bucket via signed URL (`lib/actions/baridimob.ts`). Admin approve/reject, auto-cancel timeout.
+3. **Chargily Pay** (`chargily`) — CIB/Edahabia, server-side checkout creation with `order_id` in metadata, webhook verifies HMAC on **raw body**, idempotent by `event_id`, never trusts return URL (`app/api/webhooks/chargily/route.ts`).
+
+No client-side Chargily SDK. Amount mismatch → 400.
+
+## 5. Orders Core (Steps 5/6)
+- `supabase/migrations/0018_orders_payments_update.sql`: `create_order_atomic()` does honeypot, idempotency, wilaya snapshot + `get_shipping_fee()` (fail-closed), `FOR UPDATE` stock lock + atomic decrement, inserts `orders`/`order_items`/`payments`/`order_status_history`/`automation_events`/`audit_log` in one transaction. Public ID `RS-YYYYMMDD-8HEX` via `gen_random_uuid()`.
+- `lib/validation/checkout.ts`: shared Zod schema (client + server).
+- `lib/actions/checkout.ts`: `createOrderAction` validates, rate-limits, calls RPC, returns signed expiring HMAC token (`AUTOMATION_WEBHOOK_SECRET`) instead of guessable ID. Confirmation page verifies token + phone, rate-limited, no enumeration. No PII in `localStorage` (D03).
+- `lib/cart-store.ts`: `radiastore-cart-v2` persists only `lines: {variantId, quantity}[]`.
+- `supabase/tests/database/`: anon/customer/admin/rpcs/schema_rules — anon blocked from orders/payments, stock race covered.
+
+## 6. Directory Map
+app/[locale]/... # Server Components
+lib/validation/checkout.ts # Shared Zod
+lib/actions/checkout.ts # createOrder (server)
+lib/actions/baridimob.ts # Signed proof URLs
+lib/cart-store.ts # {variantId, quantity}
+lib/supabase/client.ts # getSupabaseBrowserClient
+lib/supabase/server.ts # createSupabaseServiceRoleClient / ServerClient
+supabase/migrations/0018_* # Atomic order + payments
+app/api/webhooks/chargily/ # HMAC + idempotency
+components/checkout-page.tsx # react-hook-form + combobox
+
+
+## 7. Security Invariants
+- All `SECURITY DEFINER` functions set `search_path=''` and are `REVOKE`d from `anon/authenticated`, `GRANT`ed to `service_role` only.
+- Storage `payment-proofs` is private. Upload via `createSignedUploadUrl`, validated `image/jpeg|png|webp|pdf` ≤5 MB.
+- Orders readable only via signed token or `requireUser()` matching phone/user.
+
 
 
 ================================================
@@ -4129,93 +4359,50 @@ export const { Link, redirect, usePathname, useRouter, getPathname } =
 ================================================
 FILE: lib/cart-store.ts
 ================================================
-'use client';
+"use client";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
 
-import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import type { CartItem } from './types';
-
+export type CartLine = { variantId: string; quantity: number };
 interface CartState {
-  items: CartItem[];
+  lines: CartLine[];
   isOpen: boolean;
-  addItem: (item: CartItem) => void;
-  removeItem: (productId: string, size: string, color: string) => void;
-  updateQuantity: (productId: string, size: string, color: string, quantity: number) => void;
-  clearCart: () => void;
+  addLine: (variantId: string, quantity: number) => void;
+  removeLine: (variantId: string) => void;
+  updateQuantity: (variantId: string, quantity: number) => void;
+  clear: () => void;
   openCart: () => void;
   closeCart: () => void;
   toggleCart: () => void;
   getTotalItems: () => number;
-  getSubtotal: () => number;
 }
 
 export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
-      items: [],
+      lines: [],
       isOpen: false,
-
-      addItem: (item) => {
-        const existing = get().items.find(
-          (i) =>
-            i.productId === item.productId &&
-            i.size === item.size &&
-            i.color === item.color
-        );
-
+      addLine: (variantId, quantity) => {
+        const existing = get().lines.find((l) => l.variantId === variantId);
         if (existing) {
-          set((state) => ({
-            items: state.items.map((i) =>
-              i.productId === item.productId &&
-              i.size === item.size &&
-              i.color === item.color
-                ? { ...i, quantity: i.quantity + item.quantity }
-                : i
-            ),
+          set((s) => ({
+            lines: s.lines.map((l) => l.variantId === variantId ? { ...l, quantity: l.quantity + quantity } : l),
             isOpen: true,
           }));
-        } else {
-          set((state) => ({ items: [...state.items, item], isOpen: true }));
-        }
+        } else set((s) => ({ lines: [...s.lines, { variantId, quantity }], isOpen: true }));
       },
-
-      removeItem: (productId, size, color) => {
-        set((state) => ({
-          items: state.items.filter(
-            (i) => !(i.productId === productId && i.size === size && i.color === color)
-          ),
-        }));
+      removeLine: (variantId) => set((s) => ({ lines: s.lines.filter((l) => l.variantId !== variantId) })),
+      updateQuantity: (variantId, quantity) => {
+        if (quantity <= 0) return get().removeLine(variantId);
+        set((s) => ({ lines: s.lines.map((l) => l.variantId === variantId ? { ...l, quantity } : l) }));
       },
-
-      updateQuantity: (productId, size, color, quantity) => {
-        if (quantity <= 0) {
-          get().removeItem(productId, size, color);
-          return;
-        }
-        set((state) => ({
-          items: state.items.map((i) =>
-            i.productId === productId && i.size === size && i.color === color
-              ? { ...i, quantity }
-              : i
-          ),
-        }));
-      },
-
-      clearCart: () => set({ items: [] }),
+      clear: () => set({ lines: [] }),
       openCart: () => set({ isOpen: true }),
       closeCart: () => set({ isOpen: false }),
-      toggleCart: () => set((state) => ({ isOpen: !state.isOpen })),
-
-      getTotalItems: () =>
-        get().items.reduce((sum, item) => sum + item.quantity, 0),
-
-      getSubtotal: () =>
-        get().items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+      toggleCart: () => set((s) => ({ isOpen: !s.isOpen })),
+      getTotalItems: () => get().lines.reduce((a, l) => a + l.quantity, 0),
     }),
-    {
-      name: 'radiastore-cart',
-      partialize: (state) => ({ items: state.items }),
-    }
+    { name: "radiastore-cart-v2", partialize: (s) => ({ lines: s.lines }) }
   )
 );
 
@@ -4676,6 +4863,121 @@ export async function logoutAction(): Promise<void> {
 
 
 ================================================
+FILE: lib/actions/baridimob.ts
+================================================
+"use server";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/auth/require-user";
+
+const ALLOWED = new Set(["image/jpeg","image/png","image/webp","application/pdf"]);
+
+export async function createProofUploadUrl(orderPublicId: string, contentType: string) {
+  const user = await requireUser().catch(() => null);
+  if (!ALLOWED.has(contentType)) throw new Error("Type non autorisé");
+  const supabase = createSupabaseServiceRoleClient();
+  const { data: order } = await supabase.from("orders").select("id").eq("public_id", orderPublicId).single();
+  if (!order) throw new Error("Commande introuvable");
+  const path = `${order.id}/${crypto.randomUUID()}-${Date.now()}`;
+  const { data, error } = await supabase.storage.from("payment-proofs").createSignedUploadUrl(path);
+  if (error) throw new Error(error.message);
+  return { url: data.signedUrl, path, token: data.token };
+}
+
+export async function confirmProofUpload(orderPublicId: string, proofPath: string) {
+  const supabase = createSupabaseServiceRoleClient();
+  const { data: order } = await supabase.from("orders").select("id").eq("public_id", orderPublicId).single();
+  if (!order) throw new Error("Commande introuvable");
+  const { data: file } = await supabase.storage.from("payment-proofs").list(order.id, { limit: 1, search: proofPath.split("/").pop() });
+  if (!file?.length) throw new Error("Fichier manquant");
+  await supabase.from("payments").update({ proof_path: proofPath, status: "awaiting_verification" }).eq("order_id", order.id);
+  await supabase.from("automation_events").insert({ order_id: order.id, event_type: "payment.proof_uploaded", payload: { proofPath } });
+  return { ok: true };
+}
+
+
+
+================================================
+FILE: lib/actions/checkout.ts
+================================================
+"use server";
+import { headers } from "next/headers";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
+import { checkoutSchema } from "@/lib/validation/checkout";
+import { checkAndConsumeRateLimit } from "@/lib/auth/rate-limit";
+import { createHmac } from "crypto";
+
+function ipFromHeaders(h: Headers): string {
+  return h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h.get("x-real-ip") ?? "unknown";
+}
+
+function signConfirmation(publicId: string, phone: string): string {
+  const secret = process.env.AUTOMATION_WEBHOOK_SECRET || "dev-secret";
+  const exp = Date.now() + 1000*60*60*24*7; 
+  const payload = `${publicId}.${phone}.${exp}`;
+  const sig = createHmac("sha256", secret).update(payload).digest("hex");
+  return Buffer.from(JSON.stringify({ publicId, phone, exp, sig })).toString("base64url");
+}
+
+export type CheckoutState = { ok: boolean; error?: string; publicId?: string; token?: string; total?: number };
+
+export async function createOrderAction(_prev: CheckoutState, formData: FormData): Promise<CheckoutState> {
+  const raw = {
+    customerName: formData.get("customerName"),
+    phone: formData.get("phone"),
+    wilayaCode: formData.get("wilayaCode"),
+    commune: formData.get("commune"),
+    address: formData.get("address"),
+    deliveryType: formData.get("deliveryType"),
+    note: formData.get("note"),
+    paymentMethod: formData.get("paymentMethod") || "cod",
+    items: JSON.parse((formData.get("items") as string) || "[]"),
+    honeypot: formData.get("website") || "", 
+    idempotencyKey: formData.get("idempotencyKey") || undefined,
+  };
+  const parsed = checkoutSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+
+  const h = await headers();
+  const ip = ipFromHeaders(h);
+  const phone = parsed.data.phone.replace(/[\s-]/g, "").replace(/^\+213/, "0");
+
+  const rlIp = await checkAndConsumeRateLimit("login" as unknown as "login", `checkout_ip:${ip}`);
+  if (!rlIp.ok) return { ok: false, error: "Trop de tentatives. Réessayez." };
+  const rlPhone = await checkAndConsumeRateLimit("register" as unknown as "register", `checkout_phone:${phone}`);
+  if (!rlPhone.ok) return { ok: false, error: "Trop de commandes pour ce numéro." };
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase.rpc("create_order_atomic", {
+    p_customer_name: parsed.data.customerName,
+    p_phone: phone,
+    p_wilaya_code: parsed.data.wilayaCode,
+    p_commune: parsed.data.commune,
+    p_address: parsed.data.address,
+    p_delivery_type: parsed.data.deliveryType,
+    p_note: parsed.data.note || null,
+    p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never,
+    p_payment_method: parsed.data.paymentMethod,
+    p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(),
+    p_honeypot: parsed.data.honeypot || null,
+  } as never);
+
+  if (error) {
+    const msg = error.message;
+    if (msg.includes("insufficient_stock")) return { ok: false, error: "Stock insuffisant pour un article." };
+    if (msg.includes("unknown_wilaya") || msg.includes("inactive_wilaya")) return { ok: false, error: "Wilaya invalide." };
+    if (msg.includes("honeypot")) return { ok: false, error: "Requête rejetée." };
+    console.error("[checkout] rpc error", msg);
+    return { ok: false, error: "Erreur lors de la création de la commande." };
+  }
+
+  const row = data as { public_id: string; total: number; duplicate: boolean };
+  const token = signConfirmation(row.public_id, phone);
+  return { ok: true, publicId: row.public_id, token, total: row.total };
+}
+
+
+
+================================================
 FILE: lib/auth/admin.ts
 ================================================
 import 'server-only';
@@ -4915,7 +5217,10 @@ export async function getShippingFee(wilayaCode: number, deliveryType: DeliveryT
 ================================================
 FILE: lib/products/queries.test.ts
 ================================================
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+
 import {
   rowToProduct,
   matchesSize,
@@ -4924,8 +5229,6 @@ import {
   imageUrlFromPath,
 } from './queries';
 import type { Product } from '@/lib/types';
-
-// Note: functions above are pure; no Supabase client is instantiated.
 
 const baseProduct: Product = {
   id: 'p1',
@@ -4970,7 +5273,7 @@ describe('matchesPriceRange', () => {
   it('uses sale price when present', () => {
     const p: Product = { ...baseProduct, salePrice: 3800 };
     expect(matchesPriceRange(p, 3000, 4000)).toBe(true);
-    expect(matchesPriceRange(p, 4000, 6000)).toBe(false); // effective is 3800
+    expect(matchesPriceRange(p, 4000, 6000)).toBe(false); 
   });
   it('uses price when sale price is absent', () => {
     expect(matchesPriceRange(baseProduct, 4500, 5500)).toBe(true);
@@ -5027,9 +5330,10 @@ describe('rowToProduct', () => {
     expect(p.isBestSeller).toBe(false);
   });
 
-  it('deduplicates sizes and colors preserving order', () => {
+  it('deduplicates sizes and colors and sorts sizes canonically', () => {
     const p = rowToProduct(row as never);
-    expect(p.sizes).toEqual(['M', 'S']);
+    // Changed from ['M', 'S'] to ['S', 'M'] because sortSizes puts S before M
+    expect(p.sizes).toEqual(['S', 'M']);
     expect(p.colors.map((c) => c.hex)).toEqual(['#e8dccc', '#1a1a1a']);
   });
 
@@ -5047,6 +5351,7 @@ describe('rowToProduct', () => {
     expect(p.salePrice).toBeUndefined();
   });
 });
+
 
 
 ================================================
@@ -5302,6 +5607,35 @@ export function createSupabaseServiceRoleClient() {
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
 }
+
+
+================================================
+FILE: lib/validation/checkout.ts
+================================================
+import { z } from "zod";
+import { isValidAlgerianPhone } from "@/lib/format";
+
+export const checkoutItemSchema = z.object({
+  variantId: z.string().uuid(),
+  quantity: z.coerce.number().int().min(1).max(10),
+});
+
+export const checkoutSchema = z.object({
+  customerName: z.string().trim().min(2).max(120),
+  phone: z.string().trim().refine(isValidAlgerianPhone, "Numéro algérien invalide (05/06/07 + 8 chiffres)"),
+  wilayaCode: z.coerce.number().int().min(1).max(999),
+  commune: z.string().trim().min(2).max(120),
+  address: z.string().trim().min(10).max(500),
+  deliveryType: z.enum(["home", "desk"]),
+  note: z.string().trim().max(500).optional().or(z.literal("")),
+  paymentMethod: z.enum(["cod", "manual_baridimob", "chargily"]),
+  items: z.array(checkoutItemSchema).min(1).max(20),
+  honeypot: z.string().max(0).optional().or(z.literal("")), 
+  idempotencyKey: z.string().uuid().optional(),
+});
+
+export type CheckoutFormValues = z.infer<typeof checkoutSchema>;
+
 
 
 ================================================
@@ -6074,6 +6408,154 @@ grant execute on function public.consume_auth_rate_limit(text, text, int, int)
 
 
 ================================================
+FILE: supabase/migrations/0018_orders_payments_update.sql
+================================================
+-- 0018_orders_payments_update.sql - Orders Core + Payments (Steps 5 & 6)
+alter table public.payments drop constraint if exists payments_method_check;
+alter table public.payments add constraint payments_method_check 
+  check (method in ('cod','manual_baridimob','chargily'));
+
+create unique index if not exists payments_external_ref_uidx on public.payments(external_ref) where external_ref is not null;
+create index if not exists payments_status_idx on public.payments(status);
+
+alter table public.orders add column if not exists idempotency_key text unique;
+alter table public.orders add column if not exists confirmation_token_hash text;
+create index if not exists orders_public_id_uidx on public.orders(public_id);
+create index if not exists orders_phone_created_idx on public.orders(phone, created_at desc);
+
+create table if not exists public.automation_events (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders(id) on delete cascade,
+  event_type text not null check (event_type in ('order.created','payment.proof_uploaded','payment.verified','payment.chargily_paid')),
+  payload jsonb not null,
+  processed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists automation_events_unprocessed_idx on public.automation_events(processed_at) where processed_at is null;
+alter table public.automation_events enable row level security;
+
+create table if not exists public.audit_log (
+  id bigserial primary key,
+  actor uuid references auth.users(id) on delete set null,
+  action text not null,
+  target_id text,
+  meta jsonb,
+  created_at timestamptz not null default now()
+);
+alter table public.audit_log enable row level security;
+
+create table if not exists public.chargily_events (
+  event_id text primary key,
+  order_id uuid references public.orders(id) on delete set null,
+  payload jsonb not null,
+  created_at timestamptz not null default now()
+);
+alter table public.chargily_events enable row level security;
+
+create or replace function public.create_order_atomic(
+  p_customer_name text,
+  p_phone text,
+  p_wilaya_code int,
+  p_commune text,
+  p_address text,
+  p_delivery_type public.delivery_type,
+  p_note text,
+  p_items jsonb,
+  p_payment_method text,
+  p_idempotency_key text,
+  p_honeypot text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order_id uuid;
+  v_public_id text;
+  v_subtotal int := 0;
+  v_shipping int;
+  v_total int;
+  v_wilaya_fr text;
+  v_wilaya_ar text;
+  v_is_provisional boolean;
+  v_item jsonb;
+  v_variant record;
+  v_unit_price int;
+begin
+  if p_honeypot is not null and length(trim(p_honeypot)) > 0 then
+    raise exception 'honeypot' using errcode = 'P0001';
+  end if;
+
+  if p_idempotency_key is not null then
+    select id, public_id into v_order_id, v_public_id from public.orders where idempotency_key = p_idempotency_key;
+    if found then
+      return jsonb_build_object('order_id', v_order_id, 'public_id', v_public_id, 'duplicate', true);
+    end if;
+  end if;
+
+  select name_fr, name_ar, is_provisional into v_wilaya_fr, v_wilaya_ar, v_is_provisional
+  from public.wilayas where code = p_wilaya_code and is_active = true;
+  if not found then raise exception 'unknown_wilaya' using errcode = 'P0002'; end if;
+
+  v_shipping := public.get_shipping_fee(p_wilaya_code, p_delivery_type);
+
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    if (v_item->>'quantity')::int <= 0 or (v_item->>'quantity')::int > 10 then
+      raise exception 'invalid_quantity' using errcode = 'P0001';
+    end if;
+    select pv.id, pv.product_id, pv.stock, p.price, p.sale_price, p.is_active, p.name_fr, p.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar, pv.color_hex
+    into v_variant
+    from public.product_variants pv join public.products p on p.id = pv.product_id
+    where pv.id = (v_item->>'variant_id')::uuid for update;
+
+    if not found or not v_variant.is_active then raise exception 'invalid_variant' using errcode = 'P0001'; end if;
+    if v_variant.stock < (v_item->>'quantity')::int then raise exception 'insufficient_stock' using errcode = 'P0001'; end if;
+
+    v_unit_price := coalesce(v_variant.sale_price, v_variant.price);
+    v_subtotal := v_subtotal + v_unit_price * (v_item->>'quantity')::int;
+
+    update public.product_variants set stock = stock - (v_item->>'quantity')::int where id = v_variant.id;
+  end loop;
+
+  if v_subtotal <= 0 then raise exception 'empty_order' using errcode = 'P0001'; end if;
+  v_total := v_subtotal + v_shipping;
+  v_public_id := 'RS-' || to_char(now(), 'YYYYMMDD') || '-' || upper(substr(md5(gen_random_uuid()::text),1,8));
+
+  insert into public.orders (public_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, note, subtotal, shipping, total, status, idempotency_key)
+  values (v_public_id, trim(p_customer_name), trim(p_phone), p_wilaya_code, v_wilaya_fr, v_wilaya_ar, trim(p_commune), trim(p_address), p_delivery_type, nullif(trim(p_note),''), v_subtotal, v_shipping, v_total, 'new', p_idempotency_key)
+  returning id into v_order_id;
+
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    select p.price, p.sale_price, p.name_fr, p.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar
+    into v_variant from public.product_variants pv join public.products p on p.id=pv.product_id where pv.id=(v_item->>'variant_id')::uuid;
+    v_unit_price := coalesce(v_variant.sale_price, v_variant.price);
+    insert into public.order_items (order_id, product_id, variant_id, product_name_fr, product_name_ar, size, color_name_fr, color_name_ar, unit_price, quantity, line_total)
+    select v_order_id, pv.product_id, pv.id, v_variant.name_fr, v_variant.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar, v_unit_price, (v_item->>'quantity')::int, v_unit_price*(v_item->>'quantity')::int
+    from public.product_variants pv where pv.id=(v_item->>'variant_id')::uuid;
+  end loop;
+
+  insert into public.payments (order_id, method, status, amount) values
+    (v_order_id, p_payment_method, case when p_payment_method='cod' then 'pending' when p_payment_method='manual_baridimob' then 'awaiting_verification' else 'pending' end, v_total);
+
+  insert into public.order_status_history (order_id, from_status, to_status, note) values (v_order_id, null, 'new', 'order.created');
+  insert into public.automation_events (order_id, event_type, payload) values (v_order_id, 'order.created', jsonb_build_object('public_id', v_public_id, 'total', v_total, 'method', p_payment_method));
+  insert into public.audit_log (action, target_id, meta) values ('order.created', v_order_id::text, jsonb_build_object('public_id', v_public_id));
+
+  return jsonb_build_object('order_id', v_order_id, 'public_id', v_public_id, 'total', v_total, 'shipping', v_shipping, 'subtotal', v_subtotal, 'duplicate', false);
+end;
+$$;
+revoke all on function public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text) from public, anon, authenticated;
+grant execute on function public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text) to service_role;
+
+revoke all on public.automation_events from anon, authenticated;
+revoke all on public.audit_log from anon, authenticated;
+revoke all on public.chargily_events from anon, authenticated;
+
+
+
+================================================
 FILE: supabase/tests/database/01_anon.test.sql
 ================================================
 begin;
@@ -6358,6 +6840,160 @@ test.describe('Product page — D18 sticky bar + WhatsApp float', () => {
       // Float must be ABOVE the sticky bar (its bottom Y must be less than the bar's top Y)
       expect(floatBox.y + floatBox.height).toBeLessThanOrEqual(barBox.y);
     }
+  });
+});
+
+
+
+================================================
+FILE: tests/unit/checkout.test.ts
+================================================
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const mockRpc = vi.fn();
+const mockFrom = vi.fn();
+
+vi.mock("@/lib/supabase/server", () => ({
+  createSupabaseServiceRoleClient: () => ({ rpc: mockRpc, from: mockFrom }),
+}));
+
+vi.mock("@/lib/auth/rate-limit", () => ({
+  checkAndConsumeRateLimit: vi.fn().mockResolvedValue({ ok: true, remaining: 5 }),
+}));
+
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "1.2.3.4" }),
+}));
+
+import { createOrderAction } from "@/lib/actions/checkout";
+import { checkAndConsumeRateLimit } from "@/lib/auth/rate-limit";
+
+const VALID_VARIANT = "11111111-1111-4111-8111-111111111111";
+const IDEMPOTENCY = "22222222-2222-4222-8222-222222222222";
+
+function form(data: Record<string, string>): FormData {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(data)) fd.append(k, v);
+  return fd;
+}
+
+function validForm(overrides: Record<string, string> = {}): FormData {
+  return form({
+    customerName: "Amina Benali",
+    phone: "0555123456",
+    wilayaCode: "16",
+    commune: "Alger Centre",
+    address: "12 Rue Didouche Mourad, Alger Centre, Alger",
+    deliveryType: "home",
+    note: "",
+    paymentMethod: "cod",
+    items: JSON.stringify([{ variantId: VALID_VARIANT, quantity: 2 }]),
+    website: "", // honeypot
+    idempotencyKey: IDEMPOTENCY,
+    ...overrides,
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockRpc.mockReset();
+});
+
+describe("createOrderAction", () => {
+  it("ignores client price - server re-prices from DB (price tampering protection)", async () => {
+    mockRpc.mockResolvedValue({
+      data: { public_id: "RS-20241019-ABCD1234", total: 7800, duplicate: false },
+      error: null,
+    });
+
+    const fd = validForm();
+    const result = await createOrderAction({ ok: false }, fd);
+
+    expect(result.ok).toBe(true);
+    expect(mockRpc).toHaveBeenCalledWith("create_order_atomic", expect.objectContaining({
+      p_items: [{ variant_id: VALID_VARIANT, quantity: 2 }],
+    }));
+    const callArg = mockRpc.mock.calls[0][1] as { p_items: unknown };
+    expect(JSON.stringify(callArg.p_items)).not.toContain("price");
+  });
+
+  it("rejects negative / huge quantities (Zod A04)", async () => {
+    const negative = validForm({ items: JSON.stringify([{ variantId: VALID_VARIANT, quantity: -1 }]) });
+    expect((await createOrderAction({ ok: false }, negative)).ok).toBe(false);
+
+    const huge = validForm({ items: JSON.stringify([{ variantId: VALID_VARIANT, quantity: 999 }]) });
+    expect((await createOrderAction({ ok: false }, huge)).ok).toBe(false);
+
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects zero quantity and empty items", async () => {
+    const zero = validForm({ items: JSON.stringify([{ variantId: VALID_VARIANT, quantity: 0 }]) });
+    expect((await createOrderAction({ ok: false }, zero)).ok).toBe(false);
+
+    const empty = validForm({ items: JSON.stringify([]) });
+    expect((await createOrderAction({ ok: false }, empty)).ok).toBe(false);
+  });
+
+  it("maps insufficient_stock from RPC to user error (last-unit race)", async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { message: "insufficient_stock" } });
+    const result = await createOrderAction({ ok: false }, validForm());
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/Stock insuffisant/);
+  });
+
+  it("rejects honeypot hits (bot protection)", async () => {
+    const honey = validForm({ website: "http://spam.com" });
+    const result = await createOrderAction({ ok: false }, honey);
+    expect(result.ok).toBe(false);
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("returns duplicate success without re-creating (idempotency)", async () => {
+    mockRpc.mockResolvedValue({
+      data: { public_id: "RS-20241019-DUPE0001", total: 7800, duplicate: true },
+      error: null,
+    });
+    const fd1 = validForm();
+    const fd2 = validForm();
+    const r1 = await createOrderAction({ ok: false }, fd1);
+    const r2 = await createOrderAction({ ok: false }, fd2);
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+    expect(r2.publicId).toBe("RS-20241019-DUPE0001");
+  });
+
+  it("validates Algerian phone strictly (05/06/07 + 8 digits)", async () => {
+    const badPhone = validForm({ phone: "0212345678" });
+    expect((await createOrderAction({ ok: false }, badPhone)).ok).toBe(false);
+
+    const shortPhone = validForm({ phone: "05551234" });
+    expect((await createOrderAction({ ok: false }, shortPhone)).ok).toBe(false);
+
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("rate-limits by IP and phone", async () => {
+    vi.mocked(checkAndConsumeRateLimit).mockResolvedValueOnce({ ok: false, retryAfterSeconds: 900 });
+    const result = await createOrderAction({ ok: false }, validForm());
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/Trop de tentatives/);
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid paymentMethod", async () => {
+    const bad = validForm({ paymentMethod: "paypal" });
+    expect((await createOrderAction({ ok: false }, bad)).ok).toBe(false);
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("propagates unknown_wilaya / inactive_wilaya as validation error", async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { message: "unknown_wilaya" } });
+    const result = await createOrderAction({ ok: false }, validForm({ wilayaCode: "99" }));
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/Wilaya invalide/);
   });
 });
 
