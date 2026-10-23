@@ -18,10 +18,10 @@ export const products: Product[] = [
       { name: { fr: 'Noir', ar: 'أسود' }, hex: '#1a1a1a' },
     ],
     variants: [
-      { size: 'S', stock: 5 },
-      { size: 'M', stock: 8 },
-      { size: 'L', stock: 3 },
-      { size: 'XL', stock: 2 },
+      { id: 'v1', size: 'S', color: 'Noir', stock: 5 },
+      { id: 'v2', size: 'M', color: 'Noir', stock: 8 },
+      { id: 'v3', size: 'L', color: 'Noir', stock: 3 },
+      { id: 'v4', size: 'XL', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/30471956/pexels-photo-30471956.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -47,10 +47,10 @@ export const products: Product[] = [
       { name: { fr: 'Camel', ar: 'جمل' }, hex: '#c19a6b' },
     ],
     variants: [
-      { size: 'S', stock: 6 },
-      { size: 'M', stock: 4 },
-      { size: 'L', stock: 5 },
-      { size: 'XL', stock: 0 },
+      { id: 'mock-y8ck3td', size: 'S', color: 'Noir', stock: 6 },
+      { id: 'mock-bcbgi92', size: 'M', color: 'Noir', stock: 4 },
+      { id: 'mock-7ltd5t0', size: 'L', color: 'Noir', stock: 5 },
+      { id: 'mock-0uylqd7', size: 'XL', color: 'Noir', stock: 0 },
     ],
     images: [
       'https://images.pexels.com/photos/27383816/pexels-photo-27383816.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -75,10 +75,10 @@ export const products: Product[] = [
       { name: { fr: 'Noir', ar: 'أسود' }, hex: '#1a1a1a' },
     ],
     variants: [
-      { size: 'XS', stock: 3 },
-      { size: 'S', stock: 5 },
-      { size: 'M', stock: 7 },
-      { size: 'L', stock: 2 },
+      { id: 'mock-thcekno', size: 'XS', color: 'Noir', stock: 3 },
+      { id: 'v1', size: 'S', color: 'Noir', stock: 5 },
+      { id: 'mock-ki2jbae', size: 'M', color: 'Noir', stock: 7 },
+      { id: 'mock-jynz96t', size: 'L', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/31674938/pexels-photo-31674938.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -105,9 +105,9 @@ export const products: Product[] = [
       { name: { fr: 'Noir', ar: 'أسود' }, hex: '#1a1a1a' },
     ],
     variants: [
-      { size: 'S', stock: 4 },
-      { size: 'M', stock: 3 },
-      { size: 'L', stock: 6 },
+      { id: 'mock-acmpr2u', size: 'S', color: 'Noir', stock: 4 },
+      { id: 'mock-wh0l7ly', size: 'M', color: 'Noir', stock: 3 },
+      { id: 'mock-uaobyri', size: 'L', color: 'Noir', stock: 6 },
     ],
     images: [
       'https://images.pexels.com/photos/17459712/pexels-photo-17459712.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -133,11 +133,11 @@ export const products: Product[] = [
       { name: { fr: 'Bleu marine', ar: 'كحلي' }, hex: '#1e3a5f' },
     ],
     variants: [
-      { size: 'S', stock: 8 },
-      { size: 'M', stock: 12 },
-      { size: 'L', stock: 10 },
-      { size: 'XL', stock: 6 },
-      { size: 'XXL', stock: 4 },
+      { id: 'mock-v1tucip', size: 'S', color: 'Noir', stock: 8 },
+      { id: 'mock-38ipjj8', size: 'M', color: 'Noir', stock: 12 },
+      { id: 'mock-m1m142n', size: 'L', color: 'Noir', stock: 10 },
+      { id: 'mock-usqj4vj', size: 'XL', color: 'Noir', stock: 6 },
+      { id: 'mock-8b8t415', size: 'XXL', color: 'Noir', stock: 4 },
     ],
     images: [
       'https://images.pexels.com/photos/7828880/pexels-photo-7828880.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -163,10 +163,10 @@ export const products: Product[] = [
       { name: { fr: 'Blanc', ar: 'أبيض' }, hex: '#ffffff' },
     ],
     variants: [
-      { size: 'S', stock: 7 },
-      { size: 'M', stock: 9 },
-      { size: 'L', stock: 5 },
-      { size: 'XL', stock: 3 },
+      { id: 'mock-ckbk45f', size: 'S', color: 'Noir', stock: 7 },
+      { id: 'mock-1qcgmae', size: 'M', color: 'Noir', stock: 9 },
+      { id: 'mock-8105xi4', size: 'L', color: 'Noir', stock: 5 },
+      { id: 'mock-4jm6ku9', size: 'XL', color: 'Noir', stock: 3 },
     ],
     images: [
       'https://images.pexels.com/photos/2421356/pexels-photo-2421356.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -192,10 +192,10 @@ export const products: Product[] = [
       { name: { fr: 'Gris', ar: 'رمادي' }, hex: '#8a8178' },
     ],
     variants: [
-      { size: 'M', stock: 5 },
-      { size: 'L', stock: 7 },
-      { size: 'XL', stock: 4 },
-      { size: 'XXL', stock: 2 },
+      { id: 'mock-2ao9urb', size: 'M', color: 'Noir', stock: 5 },
+      { id: 'mock-81bq4f2', size: 'L', color: 'Noir', stock: 7 },
+      { id: 'mock-5i6nwjl', size: 'XL', color: 'Noir', stock: 4 },
+      { id: 'mock-xjlzsc4', size: 'XXL', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/16625349/pexels-photo-16625349.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -221,10 +221,10 @@ export const products: Product[] = [
       { name: { fr: 'Olive', ar: 'زيتي' }, hex: '#6b7c5a' },
     ],
     variants: [
-      { size: 'S', stock: 3 },
-      { size: 'M', stock: 6 },
-      { size: 'L', stock: 4 },
-      { size: 'XL', stock: 2 },
+      { id: 'mock-rs6w0mx', size: 'S', color: 'Noir', stock: 3 },
+      { id: 'mock-0ix7ah5', size: 'M', color: 'Noir', stock: 6 },
+      { id: 'mock-sjzm920', size: 'L', color: 'Noir', stock: 4 },
+      { id: 'v4', size: 'XL', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/6461703/pexels-photo-6461703.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -250,10 +250,10 @@ export const products: Product[] = [
       { name: { fr: 'Bleu marine', ar: 'كحلي' }, hex: '#1e3a5f' },
     ],
     variants: [
-      { size: '34', stock: 5 },
-      { size: '36', stock: 7 },
-      { size: '38', stock: 4 },
-      { size: '40', stock: 3 },
+      { id: 'mock-7rn5k8e', size: '34', color: 'Noir', stock: 5 },
+      { id: 'mock-3do9fkl', size: '36', color: 'Noir', stock: 7 },
+      { id: 'mock-us5l7pe', size: '38', color: 'Noir', stock: 4 },
+      { id: 'mock-eifiky1', size: '40', color: 'Noir', stock: 3 },
     ],
     images: [
       'https://images.pexels.com/photos/30690923/pexels-photo-30690923.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -278,9 +278,9 @@ export const products: Product[] = [
       { name: { fr: 'Bleu marine', ar: 'كحلي' }, hex: '#1e3a5f' },
     ],
     variants: [
-      { size: '34', stock: 8 },
-      { size: '36', stock: 6 },
-      { size: '38', stock: 5 },
+      { id: 'mock-82ns653', size: '34', color: 'Noir', stock: 8 },
+      { id: 'mock-tuv6vca', size: '36', color: 'Noir', stock: 6 },
+      { id: 'mock-9jv5z3g', size: '38', color: 'Noir', stock: 5 },
     ],
     images: [
       'https://images.pexels.com/photos/33018404/pexels-photo-33018404.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -307,10 +307,10 @@ export const products: Product[] = [
       { name: { fr: 'Blanc', ar: 'أبيض' }, hex: '#ffffff' },
     ],
     variants: [
-      { size: '34', stock: 6 },
-      { size: '36', stock: 4 },
-      { size: '38', stock: 5 },
-      { size: '40', stock: 3 },
+      { id: 'mock-fy2fb6y', size: '34', color: 'Noir', stock: 6 },
+      { id: 'mock-1vfrmj6', size: '36', color: 'Noir', stock: 4 },
+      { id: 'mock-69yl5mg', size: '38', color: 'Noir', stock: 5 },
+      { id: 'mock-2jasane', size: '40', color: 'Noir', stock: 3 },
     ],
     images: [
       'https://images.pexels.com/photos/15359697/pexels-photo-15359697.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -336,11 +336,11 @@ export const products: Product[] = [
       { name: { fr: 'Gris', ar: 'رمادي' }, hex: '#8a8178' },
     ],
     variants: [
-      { size: '34', stock: 7 },
-      { size: '36', stock: 5 },
-      { size: '38', stock: 6 },
-      { size: '40', stock: 4 },
-      { size: '42', stock: 2 },
+      { id: 'mock-y0hi882', size: '34', color: 'Noir', stock: 7 },
+      { id: 'mock-6td00ll', size: '36', color: 'Noir', stock: 5 },
+      { id: 'mock-360otzr', size: '38', color: 'Noir', stock: 6 },
+      { id: 'mock-4bfpne7', size: '40', color: 'Noir', stock: 4 },
+      { id: 'mock-hwlqj1j', size: '42', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/19900239/pexels-photo-19900239.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -367,7 +367,7 @@ export const products: Product[] = [
       { name: { fr: 'Bordeaux', ar: 'خمري' }, hex: '#722f37' },
     ],
     variants: [
-      { size: 'One Size', stock: 15 },
+      { id: 'mock-c3or3md', size: 'One Size', color: 'Noir', stock: 15 },
     ],
     images: [
       'https://images.pexels.com/photos/17663259/pexels-photo-17663259.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -394,7 +394,7 @@ export const products: Product[] = [
       { name: { fr: 'Camel', ar: 'جمل' }, hex: '#c19a6b' },
     ],
     variants: [
-      { size: 'One Size', stock: 20 },
+      { id: 'mock-dmnqv9s', size: 'One Size', color: 'Noir', stock: 20 },
     ],
     images: [
       'https://images.pexels.com/photos/16255152/pexels-photo-16255152.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -419,7 +419,7 @@ export const products: Product[] = [
       { name: { fr: 'Or', ar: 'ذهبي' }, hex: '#d4af37' },
     ],
     variants: [
-      { size: 'One Size', stock: 12 },
+      { id: 'mock-h250600', size: 'One Size', color: 'Noir', stock: 12 },
     ],
     images: [
       'https://images.pexels.com/photos/33806932/pexels-photo-33806932.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -445,7 +445,7 @@ export const products: Product[] = [
       { name: { fr: 'Camel', ar: 'جمل' }, hex: '#c19a6b' },
     ],
     variants: [
-      { size: 'One Size', stock: 18 },
+      { id: 'mock-682sze6', size: 'One Size', color: 'Noir', stock: 18 },
     ],
     images: [
       'https://images.pexels.com/photos/8989584/pexels-photo-8989584.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',

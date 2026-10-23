@@ -4,7 +4,7 @@ export type Role = 'customer' | 'admin';
 
 export interface LocalizedString { fr: string; ar: string; }
 export interface ProductColor { name: LocalizedString; hex: string; }
-export interface ProductVariant { size: string; stock: number; }
+export interface ProductVariant { id: string; size: string; color: string; stock: number; }
 
 export interface Product {
   id: string; slug: string; name: LocalizedString; description: LocalizedString;

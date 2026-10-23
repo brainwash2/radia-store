@@ -10,7 +10,7 @@ import { checkoutSchema, type CheckoutFormValues } from "@/lib/validation/checko
 import { createOrderAction, type CheckoutState } from "@/lib/actions/checkout";
 import { useCartStore } from "@/lib/cart-store";
 import { formatPrice, isValidAlgerianPhone } from "@/lib/format";
-import { wilayas } from "@/data/wilayas";
+import type { Wilaya } from "@/lib/types";
 import { getShippingFee } from "@/data/shipping";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +21,7 @@ const INITIAL: CheckoutState = { ok: false };
 type ResolvedLine = { variantId: string; quantity: number; name: string; price: number; image: string; size: string; colorName: string; };
 type VariantRow = { id: string; size: string; color_name_fr: string; products: { name_fr: string; price: number; sale_price: number | null; product_images: { path: string }[]; }; };
 
-export function CheckoutPage() {
+export function CheckoutPage({ wilayas }: { wilayas: Wilaya[] }) {
   const t = useTranslations("Checkout");
   const router = useRouter();
   const { lines, clear } = useCartStore();
@@ -29,6 +29,7 @@ export function CheckoutPage() {
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [resolved, setResolved] = useState<ResolvedLine[]>([]);
   const [wilayaQuery, setWilayaQuery] = useState("");
+  const [placed, setPlaced] = useState(false);
 
   const { register, watch, setValue, formState: { errors } } = useForm<CheckoutFormValues>({
     resolver: zodResolver(checkoutSchema),
@@ -84,14 +85,15 @@ export function CheckoutPage() {
     if (!wilayaQuery) return wilayas.slice(0, 8);
     const q = wilayaQuery.toLowerCase();
     return wilayas.filter((w) => w.name.toLowerCase().includes(q) || w.arName.includes(wilayaQuery) || String(w.code).includes(q)).slice(0, 8);
-  }, [wilayaQuery]);
+  }, [wilayaQuery, wilayas]);
 
   useEffect(() => {
-    if (lines.length === 0) router.replace("/cart");
-  }, [lines.length, router]);
+    if (!placed && lines.length === 0) router.replace("/cart");
+  }, [placed, lines.length, router]);
 
   useEffect(() => {
     if (state.ok && state.publicId && state.token) {
+      setPlaced(true);
       clear();
       sessionStorage.setItem("radiastore-confirmation", JSON.stringify({ publicId: state.publicId, token: state.token }));
       router.push(`/order-confirmation?t=${encodeURIComponent(state.token)}`);

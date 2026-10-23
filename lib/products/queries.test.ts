@@ -24,8 +24,8 @@ const baseProduct: Product = {
     { name: { fr: 'Beige', ar: 'بيج' }, hex: '#e8dccc' },
   ],
   variants: [
-    { size: 'S', stock: 3 },
-    { size: 'M', stock: 0 },
+    { id: 'v1', size: 'S', color: 'Noir', stock: 3 },
+    { id: 'v2', size: 'M', color: 'Noir', stock: 0 },
   ],
   images: ['https://example.com/a.jpg'],
   isNew: true,
@@ -90,7 +90,7 @@ describe('rowToProduct', () => {
     is_best_seller: false,
     category: { id: 'c1', slug: 'women', name_fr: 'Femme', name_ar: 'نساء' },
     variants: [
-      { size: 'M', color_name_fr: 'Beige', color_name_ar: 'بيج', color_hex: '#e8dccc', sku: null, stock: 8 },
+      { id: 'v3', size: 'M', color_name_fr: 'Beige', color_name_ar: 'بيج', color_hex: '#e8dccc', sku: null, stock: 8 },
       { size: 'S', color_name_fr: 'Beige', color_name_ar: 'بيج', color_hex: '#e8dccc', sku: null, stock: 5 },
       { size: 'S', color_name_fr: 'Noir', color_name_ar: 'أسود', color_hex: '#1a1a1a', sku: null, stock: 2 },
     ],
