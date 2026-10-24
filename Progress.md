@@ -15,7 +15,7 @@ Steps 0 through 4 were originally built as a standard prototype. At Step 5, a Le
 
 ## 3. Where We Are Now (Verified)
 - **Steps 0-7 + 6.5:** Code is fully written, pushed to Vercel, and **VERIFIED END-TO-END** in production.
-- **Verification passed:** Registered live user -> confirmed email -> promoted to admin via SQL -> loaded admin dashboard -> confirmed hydration fix.
+- **Verification passed:** Registered live user -> confirmed email -> promoted to admin via SQL -> loaded admin dashboard -> confirmed hydration fix -> confirmed product management -> confirmed service_role surgical grants.
 - **Status:** 133/133 tests passing locally. Build successful. Deployed on Vercel.
 
 ## 4. What's Left (The Final Stretch)
@@ -24,3 +24,9 @@ Steps 0 through 4 were originally built as a standard prototype. At Step 5, a Le
 - **Step 10:** QA (Playwright E2E, axe accessibility, Lighthouse).
 - **Step 11:** Launch (Algerian VPS deployment, legal pages).
 - **Step 12:** Automation (WhatsApp API, n8n webhooks).
+
+## 5. Pending Architectural Research (For Lead Researcher)
+- **Data Grids:** Evaluate TanStack Table v8 vs Refine.dev for future admin scaling.
+- **System Design:** Plan caching layer (Redis) and search layer (Meilisearch/Typesense).
+- **Auth Strategy:** Implement Guest Checkout + OTP linking (DO NOT force mandatory registration).
+- **Competitor Analysis:** Review OpenStore DZ (https://openstore-dz.vercel.app/ and https://github.com/Meykiio/openstore-dz) for UX inspiration.
