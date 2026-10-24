@@ -62,21 +62,33 @@ export async function registerAction(_prev: AuthState, formData: FormData): Prom
   const limit = await checkAndConsumeRateLimit('register', ip);
   if (!limit.ok) return { ok: false, errorCode: 'rate_limited' };
 
+  const next = safeNext(formData.get('next'));
+  const locale = await getLocale();
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://radia-store.vercel.app';
+  
+  // Construct the secure callback URL
+  const redirectTo = `${siteUrl}/${locale}/auth/callback?next=${encodeURIComponent(next)}`;
+
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email, password: parsed.data.password,
-    options: { data: { full_name: parsed.data.fullName } },
+    email: parsed.data.email, 
+    password: parsed.data.password,
+    options: { 
+      data: { full_name: parsed.data.fullName },
+      emailRedirectTo: redirectTo,
+    },
   });
 
   if (error) {
     const taken = error.message.toLowerCase().includes('already');
     return { ok: false, errorCode: taken ? 'email_taken' : 'signup_failed' };
   }
-  const next = safeNext(formData.get('next'));
+  
   if (data.session) {
     revalidatePath('/', 'layout');
     return { ok: true, redirectTo: next };
   }
+  
   return { ok: true, redirectTo: `/login?confirm=1&next=${encodeURIComponent(next)}` };
 }
 
