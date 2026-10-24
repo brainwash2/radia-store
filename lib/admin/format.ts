@@ -20,12 +20,15 @@ const DATE_ONLY = new Intl.DateTimeFormat('fr-FR', {
 
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : DATE_TIME.format(d);
+  if (Number.isNaN(d.getTime())) return '—';
+  // Use a hardcoded replacement to guarantee server/client match
+  return DATE_TIME.format(d).replace(/\u202f/g, ' ');
 }
 
 export function formatDate(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : DATE_ONLY.format(d);
+  if (Number.isNaN(d.getTime())) return '—';
+  return DATE_ONLY.format(d).replace(/\u202f/g, ' ');
 }
 
 /** 0555123456 -> "0555 12 34 56". Anything that is not a plain 10-digit number is returned as is. */
