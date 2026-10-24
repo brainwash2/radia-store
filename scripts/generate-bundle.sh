@@ -2,8 +2,9 @@
 set -e
 
 echo "🔍 Scanning codebase for secrets..."
-if grep -rnE "(eyJhbGciOi|sk_live_|sk_test_|-----BEGIN PRIVATE KEY-----|SUPABASE_SERVICE_ROLE_KEY=[^y])" . \
-  --exclude-dir={node_modules,.git,.next,.next_types,docs} \
+# Exclude scripts/ and docs/ because they might contain regex examples or the bundle itself
+if grep -rnE "(eyJhbGciOi|sk_live_|sk_test_|-----BEGIN PRIVATE KEY-----|SUPABASE_SERVICE_ROLE_KEY=)" . \
+  --exclude-dir={node_modules,.git,.next,.next_types,docs,scripts} \
   --exclude="*.lock" \
   --exclude=".env*" \
   --exclude="*.example" 2>/dev/null; then
