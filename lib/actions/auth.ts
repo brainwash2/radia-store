@@ -80,6 +80,9 @@ export async function registerAction(_prev: AuthState, formData: FormData): Prom
   });
 
   if (error) {
+    // LOG THE REAL ERROR FOR VERCEL LOGS
+    console.error("[auth/register] Supabase error:", error.message);
+    
     const taken = error.message.toLowerCase().includes('already');
     return { ok: false, errorCode: taken ? 'email_taken' : 'signup_failed' };
   }
