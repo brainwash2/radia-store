@@ -19,6 +19,7 @@ Algeria Law 18-05 requires data localization.
 - **Admin Guard:** `requireAdmin()` runs before every admin page, action, and route. UI checks are UX only.
 - **Secrets:** Checkout and Webhooks require `AUTOMATION_WEBHOOK_SECRET` and `CHARGILY_SECRET_KEY`. No fallbacks.
 - **Storage:** `payment-proofs` bucket is private; uploads use signed URLs.
+- **Service Role:** Strictly surgical grants (Migration `0022`). The `service_role` only has privileges on specific tables needed by the backend.
 
 ## 4. Payments — COD First
 - **COD** (`cod`): Primary (95%). Payment set to `pending` until delivery.
@@ -26,21 +27,24 @@ Algeria Law 18-05 requires data localization.
 - **Chargily Pay** (`chargily`): CIB/Edahabia. Webhook verifies HMAC on raw body. Amount mismatch fails.
 
 ## 5. Core Domain (Steps 5, 6, 7)
-- **`create_order_atomic()`**: Atomic order creation with `FOR UPDATE` stock locks, idempotency keys, and honeypot checks. (Fixed in `0020_fix_create_order_atomic.sql`).
-- **Admin Operations**: `/admin` is the dashboard. Product management moved to `/admin/products`. Orders at `/admin/orders`.
+- **`create_order_atomic()`**: Atomic order creation with `FOR UPDATE` stock locks, idempotency keys, and honeypot checks.
+- **Admin Operations**: `/admin` is the dashboard. Product management at `/admin/products`. Orders at `/admin/orders`.
 - **Print Slip**: `/admin/orders/[publicId]/print` is A5 bilingual (FR/AR).
 - **Status Matrix**: `new -> confirmed -> shipped -> delivered/returned`. Restocks on cancel/return.
+- **UI Fixes:** Hydration Error #441 is fixed via `suppressHydrationWarning` in the admin layout.
 
 ## 6. Directory Map
 app/[locale]/admin/... # Dashboard, Orders, Products, Payments (all guarded)
 app/api/webhooks/chargily/ # HMAC verification
 lib/actions/admin-orders.ts # Status transitions & payment verification
 lib/admin/orders.ts # Server queries & metrics
-lib/orders/transitions.ts # Status matrix (shared by UI and tests)
+lib/orders/transitions.ts # Status matrix
 lib/supabase/client.ts # getSupabaseBrowserClient
 
-## 7. CURRENT TASK: Step 6.5 (Storefront Integration)
-The Admin panel is complete, but the storefront has integration bugs that prevent real orders.
-- **Variant ID Bug:** `components/product-detail.tsx` passes `product.id` instead of the true DB `variantId`. Must fix the UI to pass the correct UUID.
-- **Token Verification:** `components/confirmation-page.tsx` must verify the HMAC `?t=` token instead of trusting `localStorage`.
-- **DB Wilayas:** `components/checkout-page.tsx` must fetch all 69 wilayas from the DB (not the 58 hardcoded ones).
+## 7. CURRENT TASK: Step 8 (Customer Account)
+The baseline (Steps 0-7 + 6.5) is verified in production. The current task is building the Customer Account.
+- **Guest Checkout is the Default:** Do NOT force registration. Conversion drops by 24% if forced.
+- **OTP Linking:** Guests must be able to verify their phone via OTP to claim past orders.
+- **Dashboard Speed:** Admin data tables need TanStack Table v8 for server-side pagination.
+- **Caching:** Redis is planned for Step 9 to cache heavy dashboard metrics.
+- **Search:** Meilisearch/Typesense planned for fuzzy product search.
