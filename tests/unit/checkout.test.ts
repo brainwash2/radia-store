@@ -40,7 +40,7 @@ function validForm(overrides: Record<string, string> = {}): FormData {
     note: "",
     paymentMethod: "cod",
     items: JSON.stringify([{ variantId: VALID_VARIANT, quantity: 2 }]),
-    website: "", // honeypot
+    honeypot: "", // honeypot
     idempotencyKey: IDEMPOTENCY,
     ...overrides,
   });
@@ -101,7 +101,7 @@ describe("createOrderAction", () => {
   });
 
   it("rejects honeypot hits (bot protection)", async () => {
-    const honey = validForm({ website: "http://spam.com" });
+    const honey = validForm({ honeypot: "http://spam.com" });
     const result = await createOrderAction({ ok: false }, honey);
     expect(result.ok).toBe(false);
     expect(mockRpc).not.toHaveBeenCalled();

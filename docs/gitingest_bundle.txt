@@ -169,7 +169,8 @@ Directory structure:
     │   │   ├── 0017_auth_rate_limits.sql
     │   │   ├── 0018_orders_payments_update.sql
     │   │   ├── 0019_admin_ops.sql
-    │   │   └── 0020_fix_create_order_atomic.sql
+    │   │   ├── 0020_fix_create_order_atomic.sql
+    │   │   └── 0021_public_wilayas.sql
     │   └── tests/
     │       └── database/
     │           ├── 01_anon.test.sql
@@ -1936,9 +1937,15 @@ export default function CartRoute() {
 FILE: app/[locale]/checkout/page.tsx
 ================================================
 import { CheckoutPage } from '@/components/checkout-page';
-
-export default function CheckoutRoute() {
-  return <CheckoutPage />;
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import type { Wilaya } from '@/lib/types';
+type WilayaRow = { code: number; name_fr: string; name_ar: string };
+export default async function CheckoutRoute() {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.from('wilayas').select('code, name_fr, name_ar').eq('is_active', true).order('code', { ascending: true });
+  if (error) throw error;
+  const wilayas: Wilaya[] = ((data ?? []) as unknown as WilayaRow[]).map((w) => ({ code: w.code, name: w.name_fr, arName: w.name_ar }));
+  return <CheckoutPage wilayas={wilayas} />;
 }
 
 
@@ -2621,7 +2628,7 @@ import { checkoutSchema, type CheckoutFormValues } from "@/lib/validation/checko
 import { createOrderAction, type CheckoutState } from "@/lib/actions/checkout";
 import { useCartStore } from "@/lib/cart-store";
 import { formatPrice, isValidAlgerianPhone } from "@/lib/format";
-import { wilayas } from "@/data/wilayas";
+import type { Wilaya } from "@/lib/types";
 import { getShippingFee } from "@/data/shipping";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -2632,7 +2639,7 @@ const INITIAL: CheckoutState = { ok: false };
 type ResolvedLine = { variantId: string; quantity: number; name: string; price: number; image: string; size: string; colorName: string; };
 type VariantRow = { id: string; size: string; color_name_fr: string; products: { name_fr: string; price: number; sale_price: number | null; product_images: { path: string }[]; }; };
 
-export function CheckoutPage() {
+export function CheckoutPage({ wilayas }: { wilayas: Wilaya[] }) {
   const t = useTranslations("Checkout");
   const router = useRouter();
   const { lines, clear } = useCartStore();
@@ -2640,6 +2647,7 @@ export function CheckoutPage() {
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [resolved, setResolved] = useState<ResolvedLine[]>([]);
   const [wilayaQuery, setWilayaQuery] = useState("");
+  const [placed, setPlaced] = useState(false);
 
   const { register, watch, setValue, formState: { errors } } = useForm<CheckoutFormValues>({
     resolver: zodResolver(checkoutSchema),
@@ -2695,14 +2703,15 @@ export function CheckoutPage() {
     if (!wilayaQuery) return wilayas.slice(0, 8);
     const q = wilayaQuery.toLowerCase();
     return wilayas.filter((w) => w.name.toLowerCase().includes(q) || w.arName.includes(wilayaQuery) || String(w.code).includes(q)).slice(0, 8);
-  }, [wilayaQuery]);
+  }, [wilayaQuery, wilayas]);
 
   useEffect(() => {
-    if (lines.length === 0) router.replace("/cart");
-  }, [lines.length, router]);
+    if (!placed && lines.length === 0) router.replace("/cart");
+  }, [placed, lines.length, router]);
 
   useEffect(() => {
     if (state.ok && state.publicId && state.token) {
+      setPlaced(true);
       clear();
       sessionStorage.setItem("radiastore-confirmation", JSON.stringify({ publicId: state.publicId, token: state.token }));
       router.push(`/order-confirmation?t=${encodeURIComponent(state.token)}`);
@@ -2839,119 +2848,50 @@ function DeliveryOption({ active, onClick, icon, label }: { active: boolean; onC
 FILE: components/confirmation-page.tsx
 ================================================
 'use client';
-
 import { Suspense, useEffect, useState } from 'react';
 import { Link } from '@/i18n/routing';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Check, Copy, MessageCircle, PackageCheck } from 'lucide-react';
 import { formatPrice, generateWhatsAppUrl } from '@/lib/format';
+import { verifyConfirmationToken, type ConfirmedOrder } from '@/lib/actions/checkout';
 import { Button } from '@/components/ui/button';
-
-type SavedOrder = { id: string; name: string; phone: string; wilaya: string; commune: string; address: string; items: Array<{ name: string; quantity: number }>; total: number; };
-
-export function ConfirmationPage() {
-  return (
-    <Suspense fallback={<ConfirmationSkeleton />}>
-      <ConfirmationPageInner />
-    </Suspense>
-  );
-}
-
+type ConfirmationState = { status: 'loading' } | { status: 'invalid' } | { status: 'ready'; order: ConfirmedOrder };
+export function ConfirmationPage() { return <Suspense fallback={<ConfirmationSkeleton />}><ConfirmationPageInner /></Suspense>; }
 function ConfirmationPageInner() {
   const t = useTranslations('Confirmation');
   const params = useSearchParams();
-  const [order, setOrder] = useState<SavedOrder | null>(null);
+  const token = params.get('t');
+  const [state, setState] = useState<ConfirmationState>({ status: 'loading' });
   const [copied, setCopied] = useState(false);
-
   useEffect(() => {
-    const raw = localStorage.getItem('radiastore-order');
-    if (raw) setOrder(JSON.parse(raw) as SavedOrder);
-  }, []);
-
-  const orderId = order?.id || params.get('id') || 'RS-PENDING';
-  const itemText = order?.items.map((item) => `${item.name} x${item.quantity}`).join(', ') || '';
-  const message = `Hello RadiaStore, je confirme ma commande Ref: #${orderId} (${itemText}) total ${order?.total || 0} DA.`;
+    if (!token) { setState({ status: 'invalid' }); return; }
+    let cancelled = false;
+    setState({ status: 'loading' });
+    verifyConfirmationToken(token).then((result) => { if (cancelled) return; setState(result.ok ? { status: 'ready', order: result.order } : { status: 'invalid' }); }).catch(() => { if (!cancelled) setState({ status: 'invalid' }); });
+    return () => { cancelled = true; };
+  }, [token]);
+  if (state.status === 'loading') return <ConfirmationSkeleton />;
+  if (state.status === 'invalid') {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center"><h1 className="font-serif text-3xl">Lien de confirmation invalide ou expiré</h1><p className="mt-3 text-muted-foreground">Nous n’avons pas pu vérifier cette commande. Si vous venez de commander, contactez-nous sur WhatsApp avec votre numéro de commande.</p><div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button><Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button></div></div>
+    );
+  }
+  const { order } = state;
+  const itemText = order.items.map((item) => `${item.name} x${item.quantity}`).join(', ');
+  const message = `Hello RadiaStore, je confirme ma commande Ref: #${order.publicId} (${itemText}) total ${order.total} DA.`;
   const whatsapp = generateWhatsAppUrl('213555000000', message);
-
-  const copy = async () => {
-    await navigator.clipboard.writeText(orderId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
+  const copy = async () => { await navigator.clipboard.writeText(order.publicId); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   return (
     <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20">
-      <div className="text-center">
-        <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#e0f3e5] text-[#278044]"><Check className="h-10 w-10" /></div>
-        <h1 className="mt-6 font-serif text-4xl">{t('title')}</h1>
-        <p className="mt-3 text-muted-foreground">{t('subtitle')}</p>
-        <div className="mx-auto mt-6 inline-flex items-center gap-3 rounded-md bg-secondary px-4 py-3">
-          <span className="text-sm text-muted-foreground">{t('orderId')}</span>
-          <strong>{orderId}</strong>
-          <button type="button" onClick={copy} aria-label={t('copyOrder')}><Copy className="h-4 w-4 text-primary" /></button>
-          {copied && <span className="text-xs text-primary">{t('copied')}</span>}
-        </div>
-      </div>
-      <div className="mt-10 grid gap-5 md:grid-cols-2">
-        <section className="rounded-md bg-card p-6 shadow-sm">
-          <h2 className="flex items-center gap-2 font-serif text-xl"><PackageCheck className="h-5 w-5 text-primary" />{t('orderSummary')}</h2>
-          <div className="mt-5 space-y-3 text-sm">
-            {order?.items.map((item, index) => (
-              <div key={`${item.name}-${index}`} className="flex justify-between"><span className="text-muted-foreground">{item.name} × {item.quantity}</span></div>
-            ))}
-            <div className="border-t border-border pt-3">
-              <div className="flex justify-between font-semibold">
-                <span>{t('total')}</span>
-                <span className="text-primary">{formatPrice(order?.total || 0)}</span>
-              </div>
-            </div>
-          </div>
-        </section>
-        <section className="rounded-md bg-card p-6 shadow-sm">
-          <h2 className="font-serif text-xl">{t('customerInfo')}</h2>
-          <div className="mt-5 space-y-2 text-sm">
-            <p className="font-medium">{order?.name}</p>
-            <p className="text-muted-foreground">{order?.phone}</p>
-            <p className="text-muted-foreground">{order?.address}, {order?.commune}</p>
-            <p className="mt-4 flex items-center gap-2 text-primary"><Check className="h-4 w-4" />{t('paymentMethod')}</p>
-          </div>
-        </section>
-      </div>
-      <div className="mt-8 rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-6 text-center">
-        <MessageCircle className="mx-auto h-8 w-8 text-[#1ca853]" />
-        <h2 className="mt-3 font-serif text-xl">{t('whatsappConfirm')}</h2>
-        <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{t('whatsappDesc')}</p>
-        <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center rounded-md bg-[#25D366] px-6 text-sm font-semibold text-white">
-          <MessageCircle className="me-2 h-4 w-4" />{t('whatsappConfirm')}
-        </a>
-      </div>
-      <p className="mt-6 text-center text-sm text-muted-foreground">{t('estimatedDelivery')}</p>
-      <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-        <Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button>
-        <Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button>
-      </div>
+      <div className="text-center"><div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#e0f3e5] text-[#278044]"><Check className="h-10 w-10" /></div><h1 className="mt-6 font-serif text-4xl">{t('title')}</h1><p className="mt-3 text-muted-foreground">{t('subtitle')}</p><div className="mx-auto mt-6 inline-flex items-center gap-3 rounded-md bg-secondary px-4 py-3"><span className="text-sm text-muted-foreground">{t('orderId')}</span><strong>{order.publicId}</strong><button type="button" onClick={copy} aria-label={t('copyOrder')}><Copy className="h-4 w-4 text-primary" /></button>{copied && <span className="text-xs text-primary">{t('copied')}</span>}</div></div>
+      <div className="mt-10 grid gap-5 md:grid-cols-2"><section className="rounded-md bg-card p-6 shadow-sm"><h2 className="flex items-center gap-2 font-serif text-xl"><PackageCheck className="h-5 w-5 text-primary" />{t('orderSummary')}</h2><div className="mt-5 space-y-3 text-sm">{order.items.map((item, index) => <div key={`${item.name}-${item.size}-${item.color}-${index}`} className="flex justify-between"><span className="text-muted-foreground">{item.name} · {item.size} · {item.color} × {item.quantity}</span></div>)}<div className="border-t border-border pt-3"><div className="flex justify-between font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(order.total)}</span></div></div></div></section><section className="rounded-md bg-card p-6 shadow-sm"><h2 className="font-serif text-xl">{t('customerInfo')}</h2><div className="mt-5 space-y-2 text-sm"><p className="font-medium">{order.name}</p><p className="text-muted-foreground">{order.phone}</p><p className="text-muted-foreground">{order.address}, {order.commune}, {order.wilaya}</p><p className="mt-4 flex items-center gap-2 text-primary"><Check className="h-4 w-4" />{t('paymentMethod')}</p></div></section></div>
+      <div className="mt-8 rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-6 text-center"><MessageCircle className="mx-auto h-8 w-8 text-[#1ca853]" /><h2 className="mt-3 font-serif text-xl">{t('whatsappConfirm')}</h2><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{t('whatsappDesc')}</p><a href={whatsapp} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center rounded-md bg-[#25D366] px-6 text-sm font-semibold text-white"><MessageCircle className="me-2 h-4 w-4" />{t('whatsappConfirm')}</a></div>
+      <p className="mt-6 text-center text-sm text-muted-foreground">{t('estimatedDelivery')}</p><div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button><Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button></div>
     </div>
   );
 }
-
-function ConfirmationSkeleton() {
-  return (
-    <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20">
-      <div className="flex flex-col items-center space-y-4">
-        <div className="h-20 w-20 rounded-full skeleton-shimmer" />
-        <div className="h-8 w-48 skeleton-shimmer rounded" />
-        <div className="h-4 w-64 skeleton-shimmer rounded" />
-        <div className="h-12 w-56 skeleton-shimmer rounded" />
-      </div>
-      <div className="mt-10 grid gap-5 md:grid-cols-2">
-        <div className="h-48 skeleton-shimmer rounded-md" />
-        <div className="h-48 skeleton-shimmer rounded-md" />
-      </div>
-      <div className="mt-8 h-40 skeleton-shimmer rounded-md" />
-    </div>
-  );
-}
+function ConfirmationSkeleton() { return <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20"><div className="flex flex-col items-center space-y-4"><div className="h-20 w-20 rounded-full skeleton-shimmer" /><div className="h-8 w-48 skeleton-shimmer rounded" /><div className="h-4 w-64 skeleton-shimmer rounded" /><div className="h-12 w-56 skeleton-shimmer rounded" /></div><div className="mt-10 grid gap-5 md:grid-cols-2"><div className="h-48 skeleton-shimmer rounded-md" /><div className="h-48 skeleton-shimmer rounded-md" /></div><div className="mt-8 h-40 skeleton-shimmer rounded-md" /></div>; }
 
 
 
@@ -2963,13 +2903,7 @@ FILE: components/home-content.tsx
 import Image from 'next/image';
 import { Link } from '@/i18n/routing';
 import { useTranslations } from 'next-intl';
-import {
-  ArrowUpRight,
-  BadgeDollarSign,
-  MessageCircle,
-  RotateCcw,
-  Truck,
-} from 'lucide-react';
+import { ArrowUpRight, BadgeDollarSign, MessageCircle, RotateCcw, Truck } from 'lucide-react';
 import type { Product } from '@/lib/types';
 import { ProductCard } from '@/components/product-card';
 
@@ -2980,26 +2914,10 @@ export function HomeContent({ newArrivals, bestSellers }: Props) {
   const tNav = useTranslations('Nav');
 
   const categories = [
-    {
-      key: 'women' as const,
-      image:
-        'https://images.pexels.com/photos/7206226/pexels-photo-7206226.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-    },
-    {
-      key: 'men' as const,
-      image:
-        'https://images.pexels.com/photos/17960004/pexels-photo-17960004.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-    },
-    {
-      key: 'kids' as const,
-      image:
-        'https://images.pexels.com/photos/8084066/pexels-photo-8084066.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-    },
-    {
-      key: 'accessories' as const,
-      image:
-        'https://images.pexels.com/photos/8396306/pexels-photo-8396306.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-    },
+    { key: 'women' as const, image: 'https://images.pexels.com/photos/7206226/pexels-photo-7206226.jpeg?auto=compress&cs=tinysrgb&h=650&w=940' },
+    { key: 'men' as const, image: 'https://images.pexels.com/photos/17960004/pexels-photo-17960004.jpeg?auto=compress&cs=tinysrgb&h=650&w=940' },
+    { key: 'kids' as const, image: 'https://images.pexels.com/photos/8084066/pexels-photo-8084066.jpeg?auto=compress&cs=tinysrgb&h=650&w=940' },
+    { key: 'accessories' as const, image: 'https://images.pexels.com/photos/8396306/pexels-photo-8396306.jpeg?auto=compress&cs=tinysrgb&h=650&w=940' },
   ];
 
   return (
@@ -3007,30 +2925,14 @@ export function HomeContent({ newArrivals, bestSellers }: Props) {
       <section className="relative min-h-[600px] overflow-hidden bg-[#e8ddd1] md:min-h-[680px]">
         <div className="absolute inset-0 bg-gradient-to-r from-[#e8ddd1] via-[#e8ddd1]/80 to-transparent" />
         <div className="absolute inset-y-0 end-0 w-full md:w-2/3">
-          <Image
-            src="https://images.pexels.com/photos/30471956/pexels-photo-30471956.jpeg?auto=compress&cs=tinysrgb&h=650&w=940"
-            alt="RadiaStore collection"
-            fill
-            priority
-            sizes="(max-width: 768px) 100vw, 66vw"
-            className="object-cover object-top"
-          />
+          <Image src="https://images.pexels.com/photos/30471956/pexels-photo-30471956.jpeg?auto=compress&cs=tinysrgb&h=650&w=940" alt="RadiaStore collection" fill priority sizes="(max-width: 768px) 100vw, 66vw" className="object-cover object-top" />
         </div>
         <div className="relative mx-auto flex min-h-[600px] max-w-7xl items-center px-4 py-20 md:min-h-[680px] md:px-8">
           <div className="max-w-xl space-y-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">
-              Collection 2024 / 25
-            </p>
-            <h1 className="font-serif text-5xl leading-[1.05] text-charcoal md:text-7xl">
-              {t('heroTitle')}
-            </h1>
-            <p className="max-w-md text-base leading-relaxed text-charcoal/75 md:text-lg">
-              {t('heroSubtitle')}
-            </p>
-            <Link
-              href="/shop"
-              className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-primary px-6 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
-            >
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Collection 2024 / 25</p>
+            <h1 className="font-serif text-5xl leading-[1.05] text-charcoal md:text-7xl">{t('heroTitle')}</h1>
+            <p className="max-w-md text-base leading-relaxed text-charcoal/75 md:text-lg">{t('heroSubtitle', { count: 69 })}</p>
+            <Link href="/shop" className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-primary px-6 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90">
               <span>{t('heroCta')}</span>
               <ArrowUpRight className="h-4 w-4" />
             </Link>
@@ -3041,120 +2943,68 @@ export function HomeContent({ newArrivals, bestSellers }: Props) {
       <section className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24">
         <div className="mb-8 flex items-end justify-between">
           <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-              RadiaStore
-            </p>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p>
             <h2 className="font-serif text-3xl md:text-4xl">{t('shopByCategory')}</h2>
           </div>
-          <Link
-            href="/shop"
-            className="hidden text-sm font-medium underline underline-offset-4 md:block"
-          >
-            {t('viewAll')}
-          </Link>
+          <Link href="/shop" className="hidden text-sm font-medium underline underline-offset-4 md:block">{t('viewAll')}</Link>
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-5">
           {categories.map((category) => (
-            <Link
-              key={category.key}
-              href={`/shop?category=${category.key}`}
-              className="group relative aspect-[3/4] overflow-hidden bg-secondary"
-            >
-              <Image
-                src={category.image}
-                alt={tNav(category.key)}
-                fill
-                sizes="(max-width: 768px) 50vw, 25vw"
-                className="object-cover transition duration-500 group-hover:scale-105"
-              />
+            <Link key={category.key} href={`/shop?category=${category.key}`} className="group relative aspect-[3/4] overflow-hidden bg-secondary">
+              <Image src={category.image} alt={tNav(category.key)} fill sizes="(max-width: 768px) 50vw, 25vw" className="object-cover transition duration-500 group-hover:scale-105" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-              <span className="absolute bottom-4 start-4 font-serif text-xl text-white md:bottom-6 md:start-6 md:text-2xl">
-                {tNav(category.key)}
-              </span>
+              <span className="absolute bottom-4 start-4 font-serif text-xl text-white md:bottom-6 md:start-6 md:text-2xl">{tNav(category.key)}</span>
             </Link>
           ))}
         </div>
       </section>
 
-      <ProductSection
-        title={t('newArrivals')}
-        description={t('newArrivalsDesc')}
-        products={newArrivals}
-        href="/shop?sort=new"
-      />
-      <ProductSection
-        title={t('bestSellers')}
-        description={t('bestSellersDesc')}
-        products={bestSellers}
-        href="/shop?sort=best"
-        tinted
-      />
+      <ProductSection title={t('newArrivals')} description={t('newArrivalsDesc')} products={newArrivals} href="/shop?sort=new" />
+      <ProductSection title={t('bestSellers')} description={t('bestSellersDesc')} products={bestSellers} href="/shop?sort=best" tinted />
 
       <section className="border-y border-border bg-card">
         <div className="mx-auto grid max-w-7xl grid-cols-2 gap-y-10 px-4 py-12 md:grid-cols-4 md:px-8 md:py-16">
-          {(
-            [
-              [BadgeDollarSign, 'trustCod', 'trustCodDesc'],
-              [Truck, 'trustWilayas', 'trustWilayasDesc'],
-              [RotateCcw, 'trustReturns', 'trustReturnsDesc'],
-              [MessageCircle, 'trustWhatsapp', 'trustWhatsappDesc'],
-            ] as const
-          ).map(([Icon, titleKey, descKey]) => (
-            <div
-              key={titleKey}
-              className="flex flex-col items-center gap-3 text-center"
-            >
-              <Icon className="h-7 w-7 text-primary" />
-              <div>
-                <h3 className="text-sm font-semibold">{t(titleKey)}</h3>
-                <p className="mt-1 text-xs text-muted-foreground">{t(descKey)}</p>
+          {[
+            [BadgeDollarSign, 'trustCod', 'trustCodDesc'],
+            [Truck, 'trustWilayas', 'trustWilayasDesc'],
+            [RotateCcw, 'trustReturns', 'trustReturnsDesc'],
+            [MessageCircle, 'trustWhatsapp', 'trustWhatsappDesc'],
+          ].map(([Icon, titleKey, descKey]) => {
+            const Component = Icon as typeof BadgeDollarSign;
+            return (
+              <div key={titleKey as string} className="flex flex-col items-center gap-3 text-center">
+                <Component className="h-7 w-7 text-primary" />
+                <div>
+                  <h3 className="text-sm font-semibold">{t(titleKey as 'trustCod', { count: 69 })}</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">{t(descKey as 'trustCodDesc')}</p>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>
   );
 }
 
-function ProductSection({
-  title,
-  description,
-  products,
-  href,
-  tinted,
-}: {
-  title: string;
-  description: string;
-  products: Product[];
-  href: string;
-  tinted?: boolean;
-}) {
+function ProductSection({ title, description, products, href, tinted }: { title: string; description: string; products: Product[]; href: string; tinted?: boolean }) {
   const t = useTranslations('Home');
   return (
-    <section
-      className={`mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24 ${tinted ? 'bg-card' : ''}`}
-    >
+    <section className={`mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24 ${tinted ? 'bg-card' : ''}`}>
       <div className="mb-8 flex items-end justify-between">
         <div>
           <h2 className="font-serif text-3xl md:text-4xl">{title}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{description}</p>
         </div>
-        <Link
-          href={href}
-          className="hidden text-sm font-medium underline underline-offset-4 md:block"
-        >
-          {t('viewAll')}
-        </Link>
+        <Link href={href} className="hidden text-sm font-medium underline underline-offset-4 md:block">{t('viewAll')}</Link>
       </div>
       <div className="grid grid-cols-2 gap-x-3 gap-y-8 md:grid-cols-4 md:gap-6">
-        {products.map((product) => (
-          <ProductCard key={product.id} product={product} />
-        ))}
+        {products.map((product) => <ProductCard key={product.id} product={product} />)}
       </div>
     </section>
   );
 }
+
 
 
 ================================================
@@ -3258,109 +3108,94 @@ export function ProductCard({ product }: { product: Product }) {
 FILE: components/product-detail.tsx
 ================================================
 'use client';
-
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
 import { Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
 import { Link } from '@/i18n/routing';
-import type { Product } from '@/lib/types';
+import type { Product, ProductVariant } from '@/lib/types';
 import { useCartStore } from '@/lib/cart-store';
 import { formatPrice } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-
+import { ProductCard } from '@/components/product-card';
+const MAX_LINE_QUANTITY = 10;
+function findVariant(product: Product, size: string, colorName: string | undefined): ProductVariant | undefined {
+  return product.variants.find((v) => v.size === size && (colorName === undefined || v.color === colorName));
+}
+function pickSize(product: Product, colorName: string | undefined, preferred: string): string {
+  const inStock = (s: string) => (findVariant(product, s, colorName)?.stock ?? 0) > 0;
+  if (preferred && inStock(preferred)) return preferred;
+  return product.sizes.find(inStock) ?? preferred ?? product.sizes[0] ?? '';
+}
 export function ProductDetail({ product, related }: { product: Product; related: Product[] }) {
   const t = useTranslations('Product');
   const locale = useLocale() as 'fr' | 'ar';
   const { addLine, openCart } = useCartStore();
-  
+  const initialColorName = product.colors[0]?.name.fr;
   const [image, setImage] = useState(product.images[0]);
-  const [size, setSize] = useState(product.sizes[0] ?? '');
+  const [colorHex, setColorHex] = useState<string | undefined>(product.colors[0]?.hex);
+  const [size, setSize] = useState(() => pickSize(product, initialColorName, product.sizes[0] ?? ''));
   const [quantity, setQuantity] = useState(1);
   const price = product.salePrice ?? product.price;
-
-  const stock = product.variants.find((item) => item.size === size)?.stock ?? 0;
-  const maxQuantity = Math.max(stock, 0);
-
-  useEffect(() => {
-    document.body.dataset.stickyBar = 'true';
-    return () => { delete document.body.dataset.stickyBar; };
-  }, []);
-
-  const addToCart = () => {
-    if (stock <= 0) return;
-    // NOTE: Since the current mock products don't have real variant UUIDs in the DB yet,
-    // we are passing the product ID as a placeholder for the variantId. 
-    const variantId = product.id; 
-    addLine(variantId, quantity);
-    openCart();
+  const selectedColor = product.colors.find((c) => c.hex === colorHex);
+  const colorName = selectedColor?.name.fr;
+  const variant = findVariant(product, size, colorName);
+  const stock = variant?.stock ?? 0;
+  const maxQuantity = Math.min(Math.max(stock, 0), MAX_LINE_QUANTITY);
+  const safeQuantity = Math.min(Math.max(quantity, 1), Math.max(maxQuantity, 1));
+  useEffect(() => { document.body.dataset.stickyBar = 'true'; return () => { delete document.body.dataset.stickyBar; }; }, []);
+  const selectColor = (hex: string) => {
+    const next = product.colors.find((c) => c.hex === hex);
+    setColorHex(hex);
+    setSize((current) => pickSize(product, next?.name.fr, current));
+    setQuantity(1);
   };
-
+  const selectSize = (next: string) => { setSize(next); setQuantity(1); };
+  const addToCart = () => { if (!variant || variant.stock <= 0) return; addLine(variant.id, safeQuantity); openCart(); };
   return (
     <div>
       <div className="mx-auto max-w-7xl px-4 py-8 md:px-8 md:py-14">
-        <div className="mb-6 text-sm text-muted-foreground">
-          <Link href="/shop" className="hover:text-primary">{t('category')}</Link> / <span className="text-foreground">{product.name[locale]}</span>
-        </div>
+        <div className="mb-6 text-sm text-muted-foreground"><Link href="/shop" className="hover:text-primary">{t('category')}</Link> / <span className="text-foreground">{product.name[locale]}</span></div>
         <div className="grid gap-10 md:grid-cols-2 md:gap-14">
           <div className="flex flex-col-reverse gap-3 md:flex-row">
             <div className="flex gap-2 overflow-x-auto md:w-20 md:flex-col">
               {product.images.map((src, i) => (
-                <button key={src} type="button" onClick={() => setImage(src)} className={`relative h-20 w-16 shrink-0 overflow-hidden border-2 md:h-24 md:w-20 ${src === image ? 'border-primary' : 'border-transparent'}`}>
-                  <Image src={src} alt={`${product.name[locale]} — ${i + 1}`} fill sizes="80px" className="object-cover" />
-                </button>
+                <button key={src} type="button" onClick={() => setImage(src)} className={`relative h-20 w-16 shrink-0 overflow-hidden border-2 md:h-24 md:w-20 ${src === image ? 'border-primary' : 'border-transparent'}`}><Image src={src} alt={`${product.name[locale]} — ${i + 1}`} fill sizes="80px" className="object-cover" /></button>
               ))}
             </div>
-            <div className="relative aspect-[3/4] flex-1 overflow-hidden bg-secondary">
-              <Image src={image} alt={product.name[locale]} fill sizes="(max-width: 768px) 100vw, 50vw" priority className="object-cover" />
-            </div>
+            <div className="relative aspect-[3/4] flex-1 overflow-hidden bg-secondary"><Image src={image} alt={product.name[locale]} fill sizes="(max-width: 768px) 100vw, 50vw" priority className="object-cover" /></div>
           </div>
-
           <div className="space-y-6">
-            <div>
-              <h1 className="font-serif text-3xl md:text-4xl">{product.name[locale]}</h1>
-              <p className="mt-3 text-2xl font-semibold text-primary">{formatPrice(price)}</p>
-            </div>
+            <div><h1 className="font-serif text-3xl md:text-4xl">{product.name[locale]}</h1><p className="mt-3 text-2xl font-semibold text-primary">{formatPrice(price)}</p></div>
             <p className="leading-relaxed text-muted-foreground">{product.description[locale]}</p>
+            {product.colors.length > 0 && (
+              <div>
+                <label className="mb-3 block text-sm font-semibold">{t('color')}{selectedColor && <span className="ms-2 font-normal text-muted-foreground">{selectedColor.name[locale]}</span>}</label>
+                <div className="flex flex-wrap gap-2">{product.colors.map((c) => <button key={c.hex} type="button" onClick={() => selectColor(c.hex)} aria-label={c.name[locale]} aria-pressed={colorHex === c.hex} title={c.name[locale]} className={`h-9 w-9 rounded-full border-2 ${colorHex === c.hex ? 'border-primary ring-2 ring-primary/20' : 'border-black/10'}`} style={{ backgroundColor: c.hex }} />)}</div>
+              </div>
+            )}
             <div>
               <label className="mb-3 block text-sm font-semibold">{t('size')}</label>
-              <div className="flex flex-wrap gap-2">
-                {product.sizes.map((item) => {
-                  const variantStock = product.variants.find((variant) => variant.size === item)?.stock ?? 0;
-                  return (
-                    <button key={item} type="button" disabled={variantStock <= 0} onClick={() => setSize(item)} className={`flex h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm ${size === item ? 'border-primary bg-primary text-primary-foreground' : 'border-border'} disabled:opacity-30`}>
-                      {item}
-                    </button>
-                  );
-                })}
-              </div>
+              <div className="flex flex-wrap gap-2">{product.sizes.map((item) => { const variantStock = findVariant(product, item, colorName)?.stock ?? 0; return <button key={item} type="button" disabled={variantStock <= 0} onClick={() => selectSize(item)} className={`flex h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm ${size === item ? 'border-primary bg-primary text-primary-foreground' : 'border-border'} disabled:opacity-30`}>{item}</button>; })}</div>
             </div>
             <div className="flex items-center justify-between rounded-md border border-border p-2">
               <span className="px-2 text-sm font-semibold">{t('quantity')}</span>
               <div className="flex items-center gap-2">
-                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={quantity <= 1}><Minus className="h-4 w-4" /></button>
-                <span className="w-7 text-center">{quantity}</span>
-                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary" onClick={() => setQuantity(Math.min(Math.max(stock, 1), quantity + 1))} disabled={quantity >= maxQuantity}><Plus className="h-4 w-4" /></button>
+                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary" onClick={() => setQuantity(Math.max(1, safeQuantity - 1))} disabled={safeQuantity <= 1}><Minus className="h-4 w-4" /></button>
+                <span className="w-7 text-center">{safeQuantity}</span>
+                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-secondary" onClick={() => setQuantity(Math.min(Math.max(maxQuantity, 1), safeQuantity + 1))} disabled={safeQuantity >= maxQuantity}><Plus className="h-4 w-4" /></button>
               </div>
             </div>
             <p className="flex items-center gap-2 text-sm text-muted-foreground"><Truck className="h-4 w-4 text-primary" />{stock ? t('inStock') : t('outOfStock')}</p>
             <Button className="hidden w-full md:flex" size="lg" disabled={!stock} onClick={addToCart}><ShoppingBag className="me-2 h-4 w-4" />{t('addToCart')}</Button>
-            <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-border bg-background p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:hidden">
-              <Button className="flex-1" disabled={!stock} onClick={addToCart}><ShoppingBag className="me-2 h-4 w-4" />{t('addToCart')}</Button>
-            </div>
+            <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-border bg-background p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:hidden"><Button className="flex-1" disabled={!stock} onClick={addToCart}><ShoppingBag className="me-2 h-4 w-4" />{t('addToCart')}</Button></div>
           </div>
         </div>
       </div>
-      <section className="mx-auto max-w-7xl px-4 pb-20 md:px-8">
-        <h2 className="mb-8 font-serif text-3xl">{t('relatedProducts')}</h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">
-          {related.map((item) => <ProductCard key={item.id} product={item} />)}
-        </div>
-      </section>
+      <section className="mx-auto max-w-7xl px-4 pb-20 md:px-8"><h2 className="mb-8 font-serif text-3xl">{t('relatedProducts')}</h2><div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">{related.map((item) => <ProductCard key={item.id} product={item} />)}</div></section>
     </div>
   );
 }
-import { ProductCard } from '@/components/product-card';
 
 
 
@@ -3639,7 +3474,7 @@ export function SiteFooter() {
               <span className="font-serif text-2xl font-bold text-primary">Radia</span>
               <span className="font-serif text-2xl font-light text-foreground">Store</span>
             </Link>
-            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">{t('about')}</p>
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">{t('about', { count: 69 })}</p>
             <div className="flex gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 rounded-md bg-secondary px-3 py-1.5 text-xs font-medium">
                 <BadgeDollarSign className="h-3.5 w-3.5 text-primary" />
@@ -5381,10 +5216,10 @@ export const products: Product[] = [
       { name: { fr: 'Noir', ar: 'أسود' }, hex: '#1a1a1a' },
     ],
     variants: [
-      { size: 'S', stock: 5 },
-      { size: 'M', stock: 8 },
-      { size: 'L', stock: 3 },
-      { size: 'XL', stock: 2 },
+      { id: 'v1', size: 'S', color: 'Noir', stock: 5 },
+      { id: 'v2', size: 'M', color: 'Noir', stock: 8 },
+      { id: 'v3', size: 'L', color: 'Noir', stock: 3 },
+      { id: 'v4', size: 'XL', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/30471956/pexels-photo-30471956.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5410,10 +5245,10 @@ export const products: Product[] = [
       { name: { fr: 'Camel', ar: 'جمل' }, hex: '#c19a6b' },
     ],
     variants: [
-      { size: 'S', stock: 6 },
-      { size: 'M', stock: 4 },
-      { size: 'L', stock: 5 },
-      { size: 'XL', stock: 0 },
+      { id: 'mock-y8ck3td', size: 'S', color: 'Noir', stock: 6 },
+      { id: 'mock-bcbgi92', size: 'M', color: 'Noir', stock: 4 },
+      { id: 'mock-7ltd5t0', size: 'L', color: 'Noir', stock: 5 },
+      { id: 'mock-0uylqd7', size: 'XL', color: 'Noir', stock: 0 },
     ],
     images: [
       'https://images.pexels.com/photos/27383816/pexels-photo-27383816.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5438,10 +5273,10 @@ export const products: Product[] = [
       { name: { fr: 'Noir', ar: 'أسود' }, hex: '#1a1a1a' },
     ],
     variants: [
-      { size: 'XS', stock: 3 },
-      { size: 'S', stock: 5 },
-      { size: 'M', stock: 7 },
-      { size: 'L', stock: 2 },
+      { id: 'mock-thcekno', size: 'XS', color: 'Noir', stock: 3 },
+      { id: 'v1', size: 'S', color: 'Noir', stock: 5 },
+      { id: 'mock-ki2jbae', size: 'M', color: 'Noir', stock: 7 },
+      { id: 'mock-jynz96t', size: 'L', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/31674938/pexels-photo-31674938.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5468,9 +5303,9 @@ export const products: Product[] = [
       { name: { fr: 'Noir', ar: 'أسود' }, hex: '#1a1a1a' },
     ],
     variants: [
-      { size: 'S', stock: 4 },
-      { size: 'M', stock: 3 },
-      { size: 'L', stock: 6 },
+      { id: 'mock-acmpr2u', size: 'S', color: 'Noir', stock: 4 },
+      { id: 'mock-wh0l7ly', size: 'M', color: 'Noir', stock: 3 },
+      { id: 'mock-uaobyri', size: 'L', color: 'Noir', stock: 6 },
     ],
     images: [
       'https://images.pexels.com/photos/17459712/pexels-photo-17459712.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5496,11 +5331,11 @@ export const products: Product[] = [
       { name: { fr: 'Bleu marine', ar: 'كحلي' }, hex: '#1e3a5f' },
     ],
     variants: [
-      { size: 'S', stock: 8 },
-      { size: 'M', stock: 12 },
-      { size: 'L', stock: 10 },
-      { size: 'XL', stock: 6 },
-      { size: 'XXL', stock: 4 },
+      { id: 'mock-v1tucip', size: 'S', color: 'Noir', stock: 8 },
+      { id: 'mock-38ipjj8', size: 'M', color: 'Noir', stock: 12 },
+      { id: 'mock-m1m142n', size: 'L', color: 'Noir', stock: 10 },
+      { id: 'mock-usqj4vj', size: 'XL', color: 'Noir', stock: 6 },
+      { id: 'mock-8b8t415', size: 'XXL', color: 'Noir', stock: 4 },
     ],
     images: [
       'https://images.pexels.com/photos/7828880/pexels-photo-7828880.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5526,10 +5361,10 @@ export const products: Product[] = [
       { name: { fr: 'Blanc', ar: 'أبيض' }, hex: '#ffffff' },
     ],
     variants: [
-      { size: 'S', stock: 7 },
-      { size: 'M', stock: 9 },
-      { size: 'L', stock: 5 },
-      { size: 'XL', stock: 3 },
+      { id: 'mock-ckbk45f', size: 'S', color: 'Noir', stock: 7 },
+      { id: 'mock-1qcgmae', size: 'M', color: 'Noir', stock: 9 },
+      { id: 'mock-8105xi4', size: 'L', color: 'Noir', stock: 5 },
+      { id: 'mock-4jm6ku9', size: 'XL', color: 'Noir', stock: 3 },
     ],
     images: [
       'https://images.pexels.com/photos/2421356/pexels-photo-2421356.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5555,10 +5390,10 @@ export const products: Product[] = [
       { name: { fr: 'Gris', ar: 'رمادي' }, hex: '#8a8178' },
     ],
     variants: [
-      { size: 'M', stock: 5 },
-      { size: 'L', stock: 7 },
-      { size: 'XL', stock: 4 },
-      { size: 'XXL', stock: 2 },
+      { id: 'mock-2ao9urb', size: 'M', color: 'Noir', stock: 5 },
+      { id: 'mock-81bq4f2', size: 'L', color: 'Noir', stock: 7 },
+      { id: 'mock-5i6nwjl', size: 'XL', color: 'Noir', stock: 4 },
+      { id: 'mock-xjlzsc4', size: 'XXL', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/16625349/pexels-photo-16625349.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5584,10 +5419,10 @@ export const products: Product[] = [
       { name: { fr: 'Olive', ar: 'زيتي' }, hex: '#6b7c5a' },
     ],
     variants: [
-      { size: 'S', stock: 3 },
-      { size: 'M', stock: 6 },
-      { size: 'L', stock: 4 },
-      { size: 'XL', stock: 2 },
+      { id: 'mock-rs6w0mx', size: 'S', color: 'Noir', stock: 3 },
+      { id: 'mock-0ix7ah5', size: 'M', color: 'Noir', stock: 6 },
+      { id: 'mock-sjzm920', size: 'L', color: 'Noir', stock: 4 },
+      { id: 'v4', size: 'XL', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/6461703/pexels-photo-6461703.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5613,10 +5448,10 @@ export const products: Product[] = [
       { name: { fr: 'Bleu marine', ar: 'كحلي' }, hex: '#1e3a5f' },
     ],
     variants: [
-      { size: '34', stock: 5 },
-      { size: '36', stock: 7 },
-      { size: '38', stock: 4 },
-      { size: '40', stock: 3 },
+      { id: 'mock-7rn5k8e', size: '34', color: 'Noir', stock: 5 },
+      { id: 'mock-3do9fkl', size: '36', color: 'Noir', stock: 7 },
+      { id: 'mock-us5l7pe', size: '38', color: 'Noir', stock: 4 },
+      { id: 'mock-eifiky1', size: '40', color: 'Noir', stock: 3 },
     ],
     images: [
       'https://images.pexels.com/photos/30690923/pexels-photo-30690923.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5641,9 +5476,9 @@ export const products: Product[] = [
       { name: { fr: 'Bleu marine', ar: 'كحلي' }, hex: '#1e3a5f' },
     ],
     variants: [
-      { size: '34', stock: 8 },
-      { size: '36', stock: 6 },
-      { size: '38', stock: 5 },
+      { id: 'mock-82ns653', size: '34', color: 'Noir', stock: 8 },
+      { id: 'mock-tuv6vca', size: '36', color: 'Noir', stock: 6 },
+      { id: 'mock-9jv5z3g', size: '38', color: 'Noir', stock: 5 },
     ],
     images: [
       'https://images.pexels.com/photos/33018404/pexels-photo-33018404.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5670,10 +5505,10 @@ export const products: Product[] = [
       { name: { fr: 'Blanc', ar: 'أبيض' }, hex: '#ffffff' },
     ],
     variants: [
-      { size: '34', stock: 6 },
-      { size: '36', stock: 4 },
-      { size: '38', stock: 5 },
-      { size: '40', stock: 3 },
+      { id: 'mock-fy2fb6y', size: '34', color: 'Noir', stock: 6 },
+      { id: 'mock-1vfrmj6', size: '36', color: 'Noir', stock: 4 },
+      { id: 'mock-69yl5mg', size: '38', color: 'Noir', stock: 5 },
+      { id: 'mock-2jasane', size: '40', color: 'Noir', stock: 3 },
     ],
     images: [
       'https://images.pexels.com/photos/15359697/pexels-photo-15359697.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5699,11 +5534,11 @@ export const products: Product[] = [
       { name: { fr: 'Gris', ar: 'رمادي' }, hex: '#8a8178' },
     ],
     variants: [
-      { size: '34', stock: 7 },
-      { size: '36', stock: 5 },
-      { size: '38', stock: 6 },
-      { size: '40', stock: 4 },
-      { size: '42', stock: 2 },
+      { id: 'mock-y0hi882', size: '34', color: 'Noir', stock: 7 },
+      { id: 'mock-6td00ll', size: '36', color: 'Noir', stock: 5 },
+      { id: 'mock-360otzr', size: '38', color: 'Noir', stock: 6 },
+      { id: 'mock-4bfpne7', size: '40', color: 'Noir', stock: 4 },
+      { id: 'mock-hwlqj1j', size: '42', color: 'Noir', stock: 2 },
     ],
     images: [
       'https://images.pexels.com/photos/19900239/pexels-photo-19900239.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5730,7 +5565,7 @@ export const products: Product[] = [
       { name: { fr: 'Bordeaux', ar: 'خمري' }, hex: '#722f37' },
     ],
     variants: [
-      { size: 'One Size', stock: 15 },
+      { id: 'mock-c3or3md', size: 'One Size', color: 'Noir', stock: 15 },
     ],
     images: [
       'https://images.pexels.com/photos/17663259/pexels-photo-17663259.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5757,7 +5592,7 @@ export const products: Product[] = [
       { name: { fr: 'Camel', ar: 'جمل' }, hex: '#c19a6b' },
     ],
     variants: [
-      { size: 'One Size', stock: 20 },
+      { id: 'mock-dmnqv9s', size: 'One Size', color: 'Noir', stock: 20 },
     ],
     images: [
       'https://images.pexels.com/photos/16255152/pexels-photo-16255152.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5782,7 +5617,7 @@ export const products: Product[] = [
       { name: { fr: 'Or', ar: 'ذهبي' }, hex: '#d4af37' },
     ],
     variants: [
-      { size: 'One Size', stock: 12 },
+      { id: 'mock-h250600', size: 'One Size', color: 'Noir', stock: 12 },
     ],
     images: [
       'https://images.pexels.com/photos/33806932/pexels-photo-33806932.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -5808,7 +5643,7 @@ export const products: Product[] = [
       { name: { fr: 'Camel', ar: 'جمل' }, hex: '#c19a6b' },
     ],
     variants: [
-      { size: 'One Size', stock: 18 },
+      { id: 'mock-682sze6', size: 'One Size', color: 'Noir', stock: 18 },
     ],
     images: [
       'https://images.pexels.com/photos/8989584/pexels-photo-8989584.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
@@ -6148,7 +5983,7 @@ export type Role = 'customer' | 'admin';
 
 export interface LocalizedString { fr: string; ar: string; }
 export interface ProductColor { name: LocalizedString; hex: string; }
-export interface ProductVariant { size: string; stock: number; }
+export interface ProductVariant { id: string; size: string; color: string; stock: number; }
 
 export interface Product {
   id: string; slug: string; name: LocalizedString; description: LocalizedString;
@@ -6594,46 +6429,30 @@ import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { getLocale } from 'next-intl/server';
 import { z } from 'zod';
-
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { checkAndConsumeRateLimit } from '@/lib/auth/rate-limit';
 
 const EMAIL = z.string().trim().toLowerCase().email();
-const PASSWORD = z.string().min(8).max(72); // bcrypt truncates at 72 bytes
+const PASSWORD = z.string().min(8).max(72);
 
-const loginSchema = z.object({
-  email: EMAIL,
-  password: z.string().min(1),
-});
+const loginSchema = z.object({ email: EMAIL, password: z.string().min(1) });
+const registerSchema = z.object({ email: EMAIL, password: PASSWORD, fullName: z.string().trim().min(1).max(120) });
 
-const registerSchema = z.object({
-  email: EMAIL,
-  password: PASSWORD,
-  fullName: z.string().trim().min(1).max(120),
-});
+export type AuthErrorCode = 
+  | 'invalid_credentials'
+  | 'rate_limited'
+  | 'email_taken'
+  | 'signup_failed'
+  | 'password_too_short'
+  | 'invalid_input';
 
-export const AUTH_ERROR_CODES = [
-  'invalid_credentials',
-  'rate_limited',
-  'email_taken',
-  'signup_failed',
-  'password_too_short',
-  'invalid_input',
-] as const;
-
-export type AuthErrorCode = (typeof AUTH_ERROR_CODES)[number];
-
-export type AuthState =
-  | { ok: true; redirectTo?: string }
-  | { ok: false; errorCode: AuthErrorCode | null };
+export type AuthState = { ok: true; redirectTo?: string } | { ok: false; errorCode: AuthErrorCode | null };
 
 function ipFromHeaders(h: Headers): string {
   const fwd = h.get('x-forwarded-for');
-  if (fwd) return fwd.split(',')[0]!.trim();
-  return h.get('x-real-ip') ?? 'unknown';
+  return fwd ? fwd.split(',')[0]!.trim() : (h.get('x-real-ip') ?? 'unknown');
 }
 
-/** Prevent open redirect: only accept same-origin absolute paths. */
 function safeNext(raw: FormDataEntryValue | null): string {
   if (typeof raw !== 'string') return '/';
   const v = raw.trim();
@@ -6641,21 +6460,12 @@ function safeNext(raw: FormDataEntryValue | null): string {
   return v;
 }
 
-export async function loginAction(
-  _prev: AuthState,
-  formData: FormData,
-): Promise<AuthState> {
-  const parsed = loginSchema.safeParse({
-    email: formData.get('email'),
-    password: formData.get('password'),
-  });
+export async function loginAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const parsed = loginSchema.safeParse({ email: formData.get('email'), password: formData.get('password') });
   if (!parsed.success) return { ok: false, errorCode: 'invalid_credentials' };
 
   const ip = ipFromHeaders(await headers());
-  const limit = await checkAndConsumeRateLimit(
-    'login',
-    `${ip}:${parsed.data.email}`,
-  );
+  const limit = await checkAndConsumeRateLimit('login', `${ip}:${parsed.data.email}`);
   if (!limit.ok) return { ok: false, errorCode: 'rate_limited' };
 
   const supabase = await createSupabaseServerClient();
@@ -6666,21 +6476,11 @@ export async function loginAction(
   return { ok: true, redirectTo: safeNext(formData.get('next')) };
 }
 
-export async function registerAction(
-  _prev: AuthState,
-  formData: FormData,
-): Promise<AuthState> {
+export async function registerAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const parsed = registerSchema.safeParse({
-    email: formData.get('email'),
-    password: formData.get('password'),
-    fullName: formData.get('fullName'),
+    email: formData.get('email'), password: formData.get('password'), fullName: formData.get('fullName'),
   });
-  if (!parsed.success) {
-    const code = parsed.error.issues.some((i) => i.path[0] === 'password')
-      ? 'password_too_short'
-      : 'invalid_input';
-    return { ok: false, errorCode: code };
-  }
+  if (!parsed.success) return { ok: false, errorCode: 'invalid_input' };
 
   const ip = ipFromHeaders(await headers());
   const limit = await checkAndConsumeRateLimit('register', ip);
@@ -6688,8 +6488,7 @@ export async function registerAction(
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email,
-    password: parsed.data.password,
+    email: parsed.data.email, password: parsed.data.password,
     options: { data: { full_name: parsed.data.fullName } },
   });
 
@@ -6697,10 +6496,6 @@ export async function registerAction(
     const taken = error.message.toLowerCase().includes('already');
     return { ok: false, errorCode: taken ? 'email_taken' : 'signup_failed' };
   }
-
-  // With confirmations OFF (current config) Supabase returns a session and the
-  // user is signed in. With confirmations ON the user must click the email
-  // link first; we still push them to login, where a hint is shown.
   const next = safeNext(formData.get('next'));
   if (data.session) {
     revalidatePath('/', 'layout');
@@ -6716,6 +6511,7 @@ export async function logoutAction(): Promise<void> {
   const locale = await getLocale();
   redirect(`/${locale}`);
 }
+
 
 
 ================================================
@@ -6876,7 +6672,7 @@ import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { checkoutSchema } from "@/lib/validation/checkout";
 import { checkAndConsumeRateLimit } from "@/lib/auth/rate-limit";
 import { MissingSecretError, requireSecret } from "@/lib/auth/secrets";
-import { signConfirmationToken } from "@/lib/orders/confirmation-token";
+import { signConfirmationToken, verifyConfirmationToken as verifyToken, type VerifiedConfirmation } from "@/lib/orders/confirmation-token";
 
 function ipFromHeaders(h: Headers): string {
   return h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h.get("x-real-ip") ?? "unknown";
@@ -6885,70 +6681,43 @@ function ipFromHeaders(h: Headers): string {
 export type CheckoutState = { ok: boolean; error?: string; publicId?: string; token?: string; total?: number };
 
 export async function createOrderAction(_prev: CheckoutState, formData: FormData): Promise<CheckoutState> {
-  // Fail closed: without a real signing secret we cannot issue a confirmation
-  // token, so refuse BEFORE the RPC creates (and decrements stock for) an order.
-  try {
-    requireSecret("AUTOMATION_WEBHOOK_SECRET");
-  } catch (err) {
-    if (err instanceof MissingSecretError) {
-      console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing or a placeholder");
-      return { ok: false, error: "Service temporairement indisponible." };
-    }
+  try { requireSecret("AUTOMATION_WEBHOOK_SECRET"); } catch (err) {
+    if (err instanceof MissingSecretError) { console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing"); return { ok: false, error: "Service temporairement indisponible." }; }
     throw err;
   }
-
-  const raw = {
-    customerName: formData.get("customerName"),
-    phone: formData.get("phone"),
-    wilayaCode: formData.get("wilayaCode"),
-    commune: formData.get("commune"),
-    address: formData.get("address"),
-    deliveryType: formData.get("deliveryType"),
-    note: formData.get("note"),
-    paymentMethod: formData.get("paymentMethod") || "cod",
-    items: JSON.parse((formData.get("items") as string) || "[]"),
-    honeypot: formData.get("website") || "", 
-    idempotencyKey: formData.get("idempotencyKey") || undefined,
-  };
+  const raw = { customerName: formData.get("customerName"), phone: formData.get("phone"), wilayaCode: formData.get("wilayaCode"), commune: formData.get("commune"), address: formData.get("address"), deliveryType: formData.get("deliveryType"), note: formData.get("note"), paymentMethod: formData.get("paymentMethod") || "cod", items: JSON.parse((formData.get("items") as string) || "[]"), honeypot: formData.get("website") || "", idempotencyKey: formData.get("idempotencyKey") || undefined };
   const parsed = checkoutSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-
-  const h = await headers();
-  const ip = ipFromHeaders(h);
-  const phone = parsed.data.phone.replace(/[\s-]/g, "").replace(/^\+213/, "0");
-
+  const h = await headers(); const ip = ipFromHeaders(h); const phone = parsed.data.phone.replace(/[\s-]/g, "").replace(/^\+213/, "0");
   const rlIp = await checkAndConsumeRateLimit("login" as unknown as "login", `checkout_ip:${ip}`);
   if (!rlIp.ok) return { ok: false, error: "Trop de tentatives. Réessayez." };
   const rlPhone = await checkAndConsumeRateLimit("register" as unknown as "register", `checkout_phone:${phone}`);
   if (!rlPhone.ok) return { ok: false, error: "Trop de commandes pour ce numéro." };
-
   const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.rpc("create_order_atomic", {
-    p_customer_name: parsed.data.customerName,
-    p_phone: phone,
-    p_wilaya_code: parsed.data.wilayaCode,
-    p_commune: parsed.data.commune,
-    p_address: parsed.data.address,
-    p_delivery_type: parsed.data.deliveryType,
-    p_note: parsed.data.note || null,
-    p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never,
-    p_payment_method: parsed.data.paymentMethod,
-    p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(),
-    p_honeypot: parsed.data.honeypot || null,
-  } as never);
-
-  if (error) {
-    const msg = error.message;
-    if (msg.includes("insufficient_stock")) return { ok: false, error: "Stock insuffisant pour un article." };
-    if (msg.includes("unknown_wilaya") || msg.includes("inactive_wilaya")) return { ok: false, error: "Wilaya invalide." };
-    if (msg.includes("honeypot")) return { ok: false, error: "Requête rejetée." };
-    console.error("[checkout] rpc error", msg);
-    return { ok: false, error: "Erreur lors de la création de la commande." };
-  }
-
+  const { data, error } = await supabase.rpc("create_order_atomic", { p_customer_name: parsed.data.customerName, p_phone: phone, p_wilaya_code: parsed.data.wilayaCode, p_commune: parsed.data.commune, p_address: parsed.data.address, p_delivery_type: parsed.data.deliveryType, p_note: parsed.data.note || null, p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never, p_payment_method: parsed.data.paymentMethod, p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(), p_honeypot: parsed.data.honeypot || null } as never);
+  if (error) { const msg = error.message; if (msg.includes("insufficient_stock")) return { ok: false, error: "Stock insuffisant pour un article." }; if (msg.includes("unknown_wilaya") || msg.includes("inactive_wilaya")) return { ok: false, error: "Wilaya invalide." }; if (msg.includes("honeypot")) return { ok: false, error: "Requête rejetée." }; console.error("[checkout] rpc error", msg); return { ok: false, error: "Erreur lors de la création de la commande." }; }
   const row = data as { public_id: string; total: number; duplicate: boolean };
   const token = signConfirmationToken(row.public_id, phone);
   return { ok: true, publicId: row.public_id, token, total: row.total };
+}
+
+type PaymentMethod = "cod" | "manual_baridimob" | "chargily";
+export type ConfirmedOrder = { publicId: string; name: string; phone: string; wilaya: string; commune: string; address: string; items: Array<{ name: string; size: string; color: string; quantity: number }>; subtotal: number; shipping: number; total: number; paymentMethod: PaymentMethod | null; };
+export type VerifyConfirmationResult = { ok: true; publicId: string; order: ConfirmedOrder } | { ok: false };
+type ConfirmationRow = { public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; commune: string; address: string; subtotal: number; shipping: number; total: number; order_items: Array<{ product_name_fr: string; size: string; color_name_fr: string; quantity: number }> | null; payments: Array<{ method: string }> | null; };
+function toPaymentMethod(value: unknown): PaymentMethod | null { return value === "cod" || value === "manual_baridimob" || value === "chargily" ? value : null; }
+
+export async function verifyConfirmationToken(token: string): Promise<VerifyConfirmationResult> {
+  if (typeof token !== "string" || token.length < 20 || token.length > 1000) return { ok: false };
+  let claims: VerifiedConfirmation | null;
+  try { claims = verifyToken(token); } catch (err) { if (err instanceof MissingSecretError) { console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing: cannot verify confirmation token"); return { ok: false }; } throw err; }
+  if (!claims) return { ok: false };
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase.from("orders").select("public_id, customer_name, phone, wilaya_name_fr, commune, address, subtotal, shipping, total, order_items(product_name_fr, size, color_name_fr, quantity), payments(method)").eq("public_id", claims.publicId).maybeSingle();
+  if (error) { console.error("[checkout] confirmation lookup failed:", error.message); return { ok: false }; }
+  const row = data as unknown as ConfirmationRow | null;
+  if (!row || row.phone !== claims.phone) return { ok: false };
+  return { ok: true, publicId: row.public_id, order: { publicId: row.public_id, name: row.customer_name, phone: row.phone, wilaya: row.wilaya_name_fr, commune: row.commune, address: row.address, items: (row.order_items ?? []).map((i) => ({ name: i.product_name_fr, size: i.size, color: i.color_name_fr, quantity: i.quantity })), subtotal: row.subtotal, shipping: row.shipping, total: row.total, paymentMethod: toPaymentMethod(row.payments?.[0]?.method) } };
 }
 
 
@@ -8551,8 +8320,8 @@ const baseProduct: Product = {
     { name: { fr: 'Beige', ar: 'بيج' }, hex: '#e8dccc' },
   ],
   variants: [
-    { size: 'S', stock: 3 },
-    { size: 'M', stock: 0 },
+    { id: 'v1', size: 'S', color: 'Noir', stock: 3 },
+    { id: 'v2', size: 'M', color: 'Noir', stock: 0 },
   ],
   images: ['https://example.com/a.jpg'],
   isNew: true,
@@ -8617,7 +8386,7 @@ describe('rowToProduct', () => {
     is_best_seller: false,
     category: { id: 'c1', slug: 'women', name_fr: 'Femme', name_ar: 'نساء' },
     variants: [
-      { size: 'M', color_name_fr: 'Beige', color_name_ar: 'بيج', color_hex: '#e8dccc', sku: null, stock: 8 },
+      { id: 'v3', size: 'M', color_name_fr: 'Beige', color_name_ar: 'بيج', color_hex: '#e8dccc', sku: null, stock: 8 },
       { size: 'S', color_name_fr: 'Beige', color_name_ar: 'بيج', color_hex: '#e8dccc', sku: null, stock: 5 },
       { size: 'S', color_name_fr: 'Noir', color_name_ar: 'أسود', color_hex: '#1a1a1a', sku: null, stock: 2 },
     ],
@@ -8672,23 +8441,18 @@ import type { Product, LocalizedString, ProductColor, ProductVariant } from '@/l
 import { sanitizeSearchTerm, buildSearchOr } from './search';
 
 const IMAGE_BUCKET = 'product-images';
-
 function imageUrlFromPath(path: string): string {
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
   const encoded = path.split('/').map(encodeURIComponent).join('/');
   return `${base}/storage/v1/object/public/${IMAGE_BUCKET}/${encoded}`;
 }
-
 export type ProductFilters = { category?: string; size?: string; color?: string; minPrice?: number; maxPrice?: number; sort?: 'new' | 'best' | 'asc' | 'desc'; q?: string; };
-
 type DbCategoryRow = { id: string; slug: string; name_fr: string; name_ar: string; };
-type DbVariantRow = { size: string; color_name_fr: string; color_name_ar: string; color_hex: string; sku: string | null; stock: number; };
+type DbVariantRow = { id: string; size: string; color_name_fr: string; color_name_ar: string; color_hex: string; sku: string | null; stock: number; };
 type DbImageRow = { path: string; sort_order: number; alt_fr: string | null; alt_ar: string | null; };
 type DbProductRow = { id: string; slug: string; name_fr: string; name_ar: string; description_fr: string; description_ar: string; price: number; sale_price: number | null; is_new: boolean; is_best_seller: boolean; category: DbCategoryRow | null; variants: DbVariantRow[]; images: DbImageRow[]; };
-
-const PRODUCT_SELECT = `id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, is_new, is_best_seller, category:categories!inner(id, slug, name_fr, name_ar), variants:product_variants(size, color_name_fr, color_name_ar, color_hex, sku, stock), images:product_images(path, sort_order, alt_fr, alt_ar)`;
-
+const PRODUCT_SELECT = `id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, is_new, is_best_seller, category:categories!inner(id, slug, name_fr, name_ar), variants:product_variants(id, size, color_name_fr, color_name_ar, color_hex, sku, stock), images:product_images(path, sort_order, alt_fr, alt_ar)`;
 function sortSizes(a: string, b: string) {
   const order = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'One Size'];
   const aIdx = order.indexOf(a); const bIdx = order.indexOf(b);
@@ -8696,26 +8460,18 @@ function sortSizes(a: string, b: string) {
   if (aIdx !== -1) return -1; if (bIdx !== -1) return 1;
   return a.localeCompare(b, undefined, { numeric: true });
 }
-
 export function rowToProduct(row: DbProductRow): Product {
-  const variants: ProductVariant[] = row.variants.map((v) => ({ size: v.size, stock: v.stock }));
+  const variants: ProductVariant[] = row.variants.map((v) => ({ id: v.id, size: v.size, color: v.color_name_fr, stock: v.stock }));
   const sizes: string[] = []; const colors: ProductColor[] = [];
   const seenSizes = new Set<string>(); const seenColorHex = new Set<string>();
-  
   for (const v of row.variants) {
     if (!seenSizes.has(v.size)) { seenSizes.add(v.size); sizes.push(v.size); }
     if (!seenColorHex.has(v.color_hex)) { seenColorHex.add(v.color_hex); colors.push({ name: { fr: v.color_name_fr, ar: v.color_name_ar }, hex: v.color_hex }); }
   }
   sizes.sort(sortSizes);
   const images = [...row.images].sort((a, b) => a.sort_order - b.sort_order).map((i) => imageUrlFromPath(i.path));
-
-  return {
-    id: row.id, slug: row.slug, name: { fr: row.name_fr, ar: row.name_ar }, description: { fr: row.description_fr, ar: row.description_ar },
-    price: row.price, salePrice: row.sale_price ?? undefined, category: (row.category?.slug ?? 'accessories') as Product['category'],
-    sizes, colors, variants, images, isNew: row.is_new, isBestSeller: row.is_best_seller,
-  };
+  return { id: row.id, slug: row.slug, name: { fr: row.name_fr, ar: row.name_ar }, description: { fr: row.description_fr, ar: row.description_ar }, price: row.price, salePrice: row.sale_price ?? undefined, category: (row.category?.slug ?? 'accessories') as Product['category'], sizes, colors, variants, images, isNew: row.is_new, isBestSeller: row.is_best_seller };
 }
-
 export function matchesSize(product: Product, size: string): boolean { return product.sizes.includes(size); }
 export function matchesColor(product: Product, hex: string): boolean { return product.colors.some((c) => c.hex === hex); }
 export function matchesPriceRange(product: Product, min?: number, max?: number): boolean {
@@ -8724,86 +8480,65 @@ export function matchesPriceRange(product: Product, min?: number, max?: number):
   if (max !== undefined && effective > max) return false;
   return true;
 }
-
 export async function listProducts(filters: ProductFilters): Promise<Product[]> {
   const supabase = await createSupabaseServerClient();
   let query = supabase.from('products').select(PRODUCT_SELECT);
-
   if (filters.category) query = query.eq('category.slug', filters.category);
   const term = sanitizeSearchTerm(filters.q || '');
   if (term) query = query.or(buildSearchOr(term));
   if (filters.sort === 'new') query = query.order('is_new', { ascending: false }).order('created_at', { ascending: false });
   else if (filters.sort === 'best') query = query.order('is_best_seller', { ascending: false });
-
   const { data, error } = await query;
   if (error) throw error;
-
   let products = (data as unknown as DbProductRow[]).map(rowToProduct);
   products = products.filter((p) => matchesPriceRange(p, filters.minPrice, filters.maxPrice));
   if (filters.size) products = products.filter((p) => matchesSize(p, filters.size!));
   if (filters.color) products = products.filter((p) => matchesColor(p, filters.color!));
-
   if (filters.sort === 'asc') products.sort((a, b) => (a.salePrice ?? a.price) - (b.salePrice ?? b.price));
   else if (filters.sort === 'desc') products.sort((a, b) => (b.salePrice ?? b.price) - (a.salePrice ?? a.price));
   return products;
 }
-
 export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('slug', slug).maybeSingle();
   if (error) throw error;
   return data ? rowToProduct(data as unknown as DbProductRow) : null;
 });
-
 export async function getNewArrivals(limit = 4): Promise<Product[]> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('is_new', true).order('created_at', { ascending: false }).limit(limit);
   if (error) throw error;
   return (data as unknown as DbProductRow[]).map(rowToProduct);
 }
-
 export async function getBestSellers(limit = 4): Promise<Product[]> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('is_best_seller', true).limit(limit);
   if (error) throw error;
   return (data as unknown as DbProductRow[]).map(rowToProduct);
 }
-
 export async function getRelatedProducts(product: Product, limit = 4): Promise<Product[]> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('category.slug', product.category).neq('id', product.id).limit(limit);
   if (error) throw error;
   return (data as unknown as DbProductRow[]).map(rowToProduct);
 }
-
 export type CategoryOption = { id: string; slug: string; name: LocalizedString };
-
 export async function listCategories(): Promise<CategoryOption[]> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.from('categories').select('id, slug, name_fr, name_ar').order('sort_order', { ascending: true });
   if (error) throw error;
   return (data as DbCategoryRow[]).map((c) => ({ id: c.id, slug: c.slug, name: { fr: c.name_fr, ar: c.name_ar } }));
 }
-
 export type AdminProductRow = { id: string; slug: string; name_fr: string; name_ar: string; description_fr: string; description_ar: string; price: number; sale_price: number | null; category_id: string; is_new: boolean; is_best_seller: boolean; images: { path: string; sort_order: number }[]; };
-
 export async function listAdminProducts(): Promise<AdminProductRow[]> {
   const { requireAdmin } = await import('@/lib/auth/admin');
   await requireAdmin();
-
   const { createSupabaseServiceRoleClient } = await import('@/lib/supabase/server');
   const supabase = createSupabaseServiceRoleClient();
-  // `deleteProductAction` is a soft delete (is_active = false). service_role bypasses the
-  // RLS policy that hides inactive products from the storefront, so the filter MUST be
-  // explicit here or "deleted" products stay in the admin list forever.
   const { data, error } = await supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)').eq('is_active', true).order('created_at', { ascending: false });
   if (error) throw error;
-  
-  return (data as unknown as AdminProductRow[]).map((p) => ({
-    ...p, images: [...(p.images ?? [])].sort((a, b) => a.sort_order - b.sort_order),
-  }));
+  return (data as unknown as AdminProductRow[]).map((p) => ({ ...p, images: [...(p.images ?? [])].sort((a, b) => a.sort_order - b.sort_order) }));
 }
-
 export { imageUrlFromPath, IMAGE_BUCKET };
 
 
@@ -10685,6 +10420,16 @@ end;
 $$;
 revoke all on function public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text) from public, anon, authenticated;
 grant execute on function public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text) to service_role;
+
+
+
+================================================
+FILE: supabase/migrations/0021_public_wilayas.sql
+================================================
+alter table public.wilayas enable row level security;
+grant select on public.wilayas to anon, authenticated;
+drop policy if exists wilayas_select on public.wilayas;
+create policy wilayas_select on public.wilayas for select to anon, authenticated using (is_active);
 
 
 

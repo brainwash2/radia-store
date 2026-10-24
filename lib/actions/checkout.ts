@@ -17,7 +17,7 @@ export async function createOrderAction(_prev: CheckoutState, formData: FormData
     if (err instanceof MissingSecretError) { console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing"); return { ok: false, error: "Service temporairement indisponible." }; }
     throw err;
   }
-  const raw = { customerName: formData.get("customerName"), phone: formData.get("phone"), wilayaCode: formData.get("wilayaCode"), commune: formData.get("commune"), address: formData.get("address"), deliveryType: formData.get("deliveryType"), note: formData.get("note"), paymentMethod: formData.get("paymentMethod") || "cod", items: JSON.parse((formData.get("items") as string) || "[]"), honeypot: formData.get("website") || "", idempotencyKey: formData.get("idempotencyKey") || undefined };
+  const raw = { customerName: formData.get("customerName"), phone: formData.get("phone"), wilayaCode: formData.get("wilayaCode"), commune: formData.get("commune"), address: formData.get("address"), deliveryType: formData.get("deliveryType"), note: formData.get("note"), paymentMethod: formData.get("paymentMethod") || "cod", items: JSON.parse((formData.get("items") as string) || "[]"), honeypot: formData.get("honeypot") || "", idempotencyKey: formData.get("idempotencyKey") || undefined };
   const parsed = checkoutSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const h = await headers(); const ip = ipFromHeaders(h); const phone = parsed.data.phone.replace(/[\s-]/g, "").replace(/^\+213/, "0");
