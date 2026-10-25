@@ -3,7 +3,8 @@ import { cn } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/types';
 import { STATUS_LABELS_FR } from '@/lib/orders/transitions';
 
-const HAPPY_PATH: readonly OrderStatus[] = ['new', 'confirmed', 'shipped', 'delivered'];
+// Use as const so TS knows it is exactly these 4 strings
+const HAPPY_PATH = ['new', 'confirmed', 'shipped', 'delivered'] as const;
 
 const STEP_ICONS: Record<(typeof HAPPY_PATH)[number], typeof Check> = {
   new: Package,
@@ -23,7 +24,7 @@ export function OrderTrackingTimeline({ status, shippedAt, deliveredAt }: { stat
     );
   }
 
-  const currentIndex = HAPPY_PATH.indexOf(status);
+  const currentIndex = HAPPY_PATH.indexOf(status as any);
 
   return (
     <ol className="flex flex-col gap-0 sm:flex-row sm:items-start">

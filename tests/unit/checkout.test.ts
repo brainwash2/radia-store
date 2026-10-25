@@ -7,6 +7,11 @@ const mockFrom = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServiceRoleClient: () => ({ rpc: mockRpc, from: mockFrom }),
+  createSupabaseServerClient: () => ({
+    auth: {
+      getUser: async () => ({ data: { user: null }, error: null })
+    }
+  })
 }));
 
 vi.mock("@/lib/auth/rate-limit", () => ({

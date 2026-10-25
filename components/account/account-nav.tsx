@@ -3,11 +3,13 @@
 import { Link, usePathname } from '@/i18n/routing';
 import { cn } from '@/lib/utils';
 
-const ITEMS = [
+type NavItem = { href: string; label: string; exact?: boolean };
+
+const ITEMS: readonly NavItem[] = [
   { href: '/account', label: 'Aperçu', exact: true },
   { href: '/account/orders', label: 'Mes commandes' },
   { href: '/account/profile', label: 'Profil & adresse' },
-] as const;
+];
 
 export function AccountNav() {
   const pathname = usePathname();
