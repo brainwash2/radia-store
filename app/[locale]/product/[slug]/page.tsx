@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getProductBySlug, getRelatedProducts } from '@/lib/products/queries';
 import { ProductDetail } from '@/components/product-detail';
 import { safeJsonLd } from '@/lib/seo';
+import { getNonce } from '@/lib/security/nonce';
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
 
@@ -18,17 +19,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description,
     alternates: {
       canonical: `/${locale}/product/${product.slug}`,
-      languages: {
-        fr: `/fr/product/${product.slug}`,
-        ar: `/ar/product/${product.slug}`,
-      },
+      languages: { fr: `/fr/product/${product.slug}`, ar: `/ar/product/${product.slug}` },
     },
-    openGraph: {
-      title: name,
-      description,
-      type: 'website',
-      images: product.images.length > 0 ? [product.images[0]] : [],
-    },
+    openGraph: { title: name, description, type: 'website', images: product.images.length > 0 ? [product.images[0]] : [] },
   };
 }
 
@@ -40,6 +33,7 @@ export default async function ProductPage({ params }: Props) {
   const related = await getRelatedProducts(product, 4);
   const loc = locale as 'fr' | 'ar';
   const hasStock = product.variants.some((v) => v.stock > 0);
+  const nonce = await getNonce();
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -57,10 +51,7 @@ export default async function ProductPage({ params }: Props) {
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
-      />
+      <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
       <ProductDetail product={product} related={related} />
     </>
   );

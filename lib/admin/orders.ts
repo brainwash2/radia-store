@@ -2,6 +2,7 @@ import 'server-only';
 
 import { requireAdmin } from '@/lib/auth/admin';
 import { createSupabaseServerClient, createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import { getOrSetCache, CACHE_KEYS } from '@/lib/cache/redis';
 import type { DeliveryType, OrderStatus } from '@/lib/types';
 import {
   ORDER_STATUSES,
@@ -30,26 +31,11 @@ import {
   type ProofQueueItem,
 } from '@/lib/admin/types';
 
-/**
- * Read side of the admin operations screens (Step 7).
- *
- * Every exported async function calls `requireAdmin()` FIRST (defense in depth:
- * pages call it too). Order / payment reads use the RLS-bound client (the
- * `orders_select` / `payments_select` policies already allow admins), so even a
- * bug here cannot read more than RLS allows. Only the metrics RPC and Storage
- * signing use the service-role client, and only after `requireAdmin()`.
- */
-
 const PROOF_BUCKET = 'payment-proofs';
 const ADMIN_TZ = 'Africa/Algiers';
-/** Africa/Algiers is UTC+01:00 all year (Algeria has no DST). */
 const ALGIERS_UTC_OFFSET = '+01:00';
 const PUBLIC_ID_RE = /^RS-[A-Za-z0-9-]{3,40}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-// ---------------------------------------------------------------------------
-// Pure helpers (exported for unit tests)
-// ---------------------------------------------------------------------------
 
 type RawParams = Record<string, string | string[] | undefined>;
 
@@ -65,12 +51,6 @@ function validDay(value: string | undefined): string | undefined {
   return d.toISOString().slice(0, 10) === value ? value : undefined;
 }
 
-/**
- * Keeps letters, digits, spaces, "+" and "-" only. That is enough for order
- * references (RS-20261021-AB12CD34), names and phone numbers, and it removes
- * every character that is meaningful inside a PostgREST `or=(...)` filter
- * (comma, parentheses, dots, quotes, `%`, `*`, `_`).
- */
 export function sanitizeOrderSearch(input: string): string {
   return input
     .normalize('NFKC')
@@ -110,7 +90,6 @@ export function parseOrderFilters(raw: RawParams): OrderFilters {
   };
 }
 
-/** Africa/Algiers calendar days (inclusive) -> UTC instants [gte, lt). */
 export function algiersDayRange(from?: string, to?: string): { gte?: string; lt?: string } {
   const range: { gte?: string; lt?: string } = {};
   if (from !== undefined) {
@@ -131,7 +110,6 @@ export function proofKindFromPath(path: string): ProofKind {
   return 'unknown';
 }
 
-/** A proof must live in `<order id>/...` — the same rule the database enforces on approval. */
 export function isProofPathForOrder(path: string, orderId: string): boolean {
   return path.startsWith(`${orderId}/`) && !path.includes('..');
 }
@@ -156,7 +134,6 @@ function readString(source: Record<string, unknown>, key: string): string {
   return value;
 }
 
-/** Validates the jsonb returned by `admin_dashboard_metrics()` — never trust shapes across the wire. */
 export function parseDashboardMetrics(raw: unknown): DashboardMetrics {
   if (!isRecord(raw)) throw new Error('Invalid metrics payload: not an object');
 
@@ -204,117 +181,16 @@ export function parseDashboardMetrics(raw: unknown): DashboardMetrics {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Database row shapes (what PostgREST returns for the selects below)
-// ---------------------------------------------------------------------------
+type DbPaymentEmbed = { id: string; method: PaymentMethod; status: PaymentStatus; proof_path: string | null; created_at: string; };
+type DbOrderListRow = { id: string; public_id: string; customer_name: string; phone: string; wilaya_code: number; wilaya_name_fr: string; delivery_type: DeliveryType; total: number; status: OrderStatus; created_at: string; payments: DbPaymentEmbed[] | null; };
+type DbItemRow = { id: string; product_name_fr: string; product_name_ar: string; size: string; color_name_fr: string; color_name_ar: string; unit_price: number; quantity: number; line_total: number; created_at: string; };
+type DbPaymentRow = { id: string; method: PaymentMethod; status: PaymentStatus; amount: number; external_ref: string | null; proof_path: string | null; verified_at: string | null; reject_reason: string | null; created_at: string; };
+type DbHistoryRow = { id: string; from_status: OrderStatus | null; to_status: OrderStatus; note: string | null; changed_by: string | null; created_at: string; };
+type DbOrderDetailRow = { id: string; public_id: string; customer_name: string; phone: string; wilaya_code: number; wilaya_name_fr: string; wilaya_name_ar: string; commune: string; address: string; delivery_type: DeliveryType; note: string | null; subtotal: number; shipping: number; total: number; status: OrderStatus; carrier: string | null; tracking_number: string | null; shipped_at: string | null; delivered_at: string | null; created_at: string; items: DbItemRow[] | null; payments: DbPaymentRow[] | null; history: DbHistoryRow[] | null; };
+type DbProfileRow = { id: string; email: string | null; full_name: string | null; };
+type DbQueueRow = { id: string; order_id: string; status: PaymentStatus; amount: number; proof_path: string | null; reject_reason: string | null; verified_at: string | null; updated_at: string; order: { public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; status: OrderStatus; } | null; };
 
-type DbPaymentEmbed = {
-  id: string;
-  method: PaymentMethod;
-  status: PaymentStatus;
-  proof_path: string | null;
-  created_at: string;
-};
-
-type DbOrderListRow = {
-  id: string;
-  public_id: string;
-  customer_name: string;
-  phone: string;
-  wilaya_code: number;
-  wilaya_name_fr: string;
-  delivery_type: DeliveryType;
-  total: number;
-  status: OrderStatus;
-  created_at: string;
-  payments: DbPaymentEmbed[] | null;
-};
-
-type DbItemRow = {
-  id: string;
-  product_name_fr: string;
-  product_name_ar: string;
-  size: string;
-  color_name_fr: string;
-  color_name_ar: string;
-  unit_price: number;
-  quantity: number;
-  line_total: number;
-  created_at: string;
-};
-
-type DbPaymentRow = {
-  id: string;
-  method: PaymentMethod;
-  status: PaymentStatus;
-  amount: number;
-  external_ref: string | null;
-  proof_path: string | null;
-  verified_at: string | null;
-  reject_reason: string | null;
-  created_at: string;
-};
-
-type DbHistoryRow = {
-  id: string;
-  from_status: OrderStatus | null;
-  to_status: OrderStatus;
-  note: string | null;
-  changed_by: string | null;
-  created_at: string;
-};
-
-type DbOrderDetailRow = {
-  id: string;
-  public_id: string;
-  customer_name: string;
-  phone: string;
-  wilaya_code: number;
-  wilaya_name_fr: string;
-  wilaya_name_ar: string;
-  commune: string;
-  address: string;
-  delivery_type: DeliveryType;
-  note: string | null;
-  subtotal: number;
-  shipping: number;
-  total: number;
-  status: OrderStatus;
-  carrier: string | null;
-  tracking_number: string | null;
-  shipped_at: string | null;
-  delivered_at: string | null;
-  created_at: string;
-  items: DbItemRow[] | null;
-  payments: DbPaymentRow[] | null;
-  history: DbHistoryRow[] | null;
-};
-
-type DbProfileRow = { id: string; email: string | null; full_name: string | null };
-
-type DbQueueRow = {
-  id: string;
-  order_id: string;
-  status: PaymentStatus;
-  amount: number;
-  proof_path: string | null;
-  reject_reason: string | null;
-  verified_at: string | null;
-  updated_at: string;
-  order: {
-    public_id: string;
-    customer_name: string;
-    phone: string;
-    wilaya_name_fr: string;
-    status: OrderStatus;
-  } | null;
-};
-
-// ---------------------------------------------------------------------------
-// Signed proof URLs
-// ---------------------------------------------------------------------------
-
-type ProofRequest = { key: string; orderId: string; path: string };
+type ProofRequest = { key: string; orderId: string; path: string; };
 
 async function signProofLinks(requests: readonly ProofRequest[]): Promise<Map<string, ProofLink>> {
   const links = new Map<string, ProofLink>();
@@ -330,12 +206,7 @@ async function signProofLinks(requests: readonly ProofRequest[]): Promise<Map<st
   if (signable.length === 0) return links;
 
   const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.storage
-    .from(PROOF_BUCKET)
-    .createSignedUrls(
-      signable.map((r) => r.path),
-      PROOF_URL_TTL_SECONDS,
-    );
+  const { data, error } = await supabase.storage.from(PROOF_BUCKET).createSignedUrls(signable.map((r) => r.path), PROOF_URL_TTL_SECONDS);
 
   const urlByPath = new Map<string, string>();
   if (!error && data) {
@@ -346,21 +217,12 @@ async function signProofLinks(requests: readonly ProofRequest[]): Promise<Map<st
 
   for (const req of signable) {
     const url = urlByPath.get(req.path) ?? null;
-    links.set(req.key, {
-      url,
-      kind: proofKindFromPath(req.path),
-      error: url === null ? 'sign_failed' : null,
-    });
+    links.set(req.key, { url, kind: proofKindFromPath(req.path), error: url === null ? 'sign_failed' : null });
   }
   return links;
 }
 
-// ---------------------------------------------------------------------------
-// Orders list
-// ---------------------------------------------------------------------------
-
-const LIST_COLUMNS =
-  'id, public_id, customer_name, phone, wilaya_code, wilaya_name_fr, delivery_type, total, status, created_at';
+const LIST_COLUMNS = 'id, public_id, customer_name, phone, wilaya_code, wilaya_name_fr, delivery_type, total, status, created_at';
 const PAYMENT_EMBED_COLUMNS = 'id, method, status, proof_path, created_at';
 
 function latestPayment(payments: DbPaymentEmbed[] | null): DbPaymentEmbed | null {
@@ -371,19 +233,8 @@ function latestPayment(payments: DbPaymentEmbed[] | null): DbPaymentEmbed | null
 function mapListRow(row: DbOrderListRow): AdminOrderListRow {
   const payment = latestPayment(row.payments);
   return {
-    id: row.id,
-    publicId: row.public_id,
-    customerName: row.customer_name,
-    phone: row.phone,
-    wilayaCode: row.wilaya_code,
-    wilayaName: row.wilaya_name_fr,
-    deliveryType: row.delivery_type,
-    total: row.total,
-    status: row.status,
-    createdAt: row.created_at,
-    paymentMethod: payment?.method ?? null,
-    paymentStatus: payment?.status ?? null,
-    hasProof: payment?.proof_path != null,
+    id: row.id, publicId: row.public_id, customerName: row.customer_name, phone: row.phone, wilayaCode: row.wilaya_code, wilayaName: row.wilaya_name_fr, deliveryType: row.delivery_type, total: row.total, status: row.status, createdAt: row.created_at,
+    paymentMethod: payment?.method ?? null, paymentStatus: payment?.status ?? null, hasProof: payment?.proof_path != null,
   };
 }
 
@@ -392,9 +243,7 @@ export async function listAdminOrders(filters: OrderFilters): Promise<AdminOrder
   const supabase = await createSupabaseServerClient();
 
   const filtersPayment = filters.paymentMethod !== undefined || filters.paymentStatus !== undefined;
-  const select = filtersPayment
-    ? `${LIST_COLUMNS}, payments!inner(${PAYMENT_EMBED_COLUMNS})`
-    : `${LIST_COLUMNS}, payments(${PAYMENT_EMBED_COLUMNS})`;
+  const select = filtersPayment ? `${LIST_COLUMNS}, payments!inner(${PAYMENT_EMBED_COLUMNS})` : `${LIST_COLUMNS}, payments(${PAYMENT_EMBED_COLUMNS})`;
 
   let query = supabase.from('orders').select(select, { count: 'exact' });
 
@@ -418,13 +267,9 @@ export async function listAdminOrders(filters: OrderFilters): Promise<AdminOrder
   const fromIndex = (filters.page - 1) * ORDERS_PAGE_SIZE;
   const toIndex = fromIndex + ORDERS_PAGE_SIZE - 1;
 
-  const { data, error, count } = await query
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .range(fromIndex, toIndex);
+  const { data, error, count } = await query.order('created_at', { ascending: false }).order('id', { ascending: false }).range(fromIndex, toIndex);
 
   if (error) {
-    // A page number past the end of the result set: fall back to the first page.
     if (error.code === 'PGRST103' && filters.page > 1) {
       return listAdminOrders({ ...filters, page: 1 });
     }
@@ -433,18 +278,8 @@ export async function listAdminOrders(filters: OrderFilters): Promise<AdminOrder
 
   const total = count ?? 0;
   const rows = (data as unknown as DbOrderListRow[]).map(mapListRow);
-  return {
-    rows,
-    total,
-    page: filters.page,
-    pageSize: ORDERS_PAGE_SIZE,
-    pageCount: Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE)),
-  };
+  return { rows, total, page: filters.page, pageSize: ORDERS_PAGE_SIZE, pageCount: Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE)) };
 }
-
-// ---------------------------------------------------------------------------
-// Order detail
-// ---------------------------------------------------------------------------
 
 const DETAIL_SELECT = [
   'id, public_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address,',
@@ -456,32 +291,11 @@ const DETAIL_SELECT = [
 ].join(' ');
 
 function mapItem(row: DbItemRow): AdminOrderItem {
-  return {
-    id: row.id,
-    productNameFr: row.product_name_fr,
-    productNameAr: row.product_name_ar,
-    size: row.size,
-    colorNameFr: row.color_name_fr,
-    colorNameAr: row.color_name_ar,
-    unitPrice: row.unit_price,
-    quantity: row.quantity,
-    lineTotal: row.line_total,
-  };
+  return { id: row.id, productNameFr: row.product_name_fr, productNameAr: row.product_name_ar, size: row.size, colorNameFr: row.color_name_fr, colorNameAr: row.color_name_ar, unitPrice: row.unit_price, quantity: row.quantity, lineTotal: row.line_total };
 }
 
 function mapPayment(row: DbPaymentRow, proof: ProofLink | null): AdminPayment {
-  return {
-    id: row.id,
-    method: row.method,
-    status: row.status,
-    amount: row.amount,
-    externalRef: row.external_ref,
-    proofPath: row.proof_path,
-    proof,
-    verifiedAt: row.verified_at,
-    rejectReason: row.reject_reason,
-    createdAt: row.created_at,
-  };
+  return { id: row.id, method: row.method, status: row.status, amount: row.amount, externalRef: row.external_ref, proofPath: row.proof_path, proof, verifiedAt: row.verified_at, rejectReason: row.reject_reason, createdAt: row.created_at };
 }
 
 export async function getAdminOrder(publicId: string): Promise<AdminOrderDetail | null> {
@@ -489,11 +303,7 @@ export async function getAdminOrder(publicId: string): Promise<AdminOrderDetail 
   if (!PUBLIC_ID_RE.test(publicId)) return null;
 
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase
-    .from('orders')
-    .select(DETAIL_SELECT)
-    .eq('public_id', publicId)
-    .maybeSingle();
+  const { data, error } = await supabase.from('orders').select(DETAIL_SELECT).eq('public_id', publicId).maybeSingle();
   if (error) throw error;
   if (!data) return null;
 
@@ -502,14 +312,10 @@ export async function getAdminOrder(publicId: string): Promise<AdminOrderDetail 
   const historyRows = [...(row.history ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
   const itemRows = [...(row.items ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
-  // Admin names for the history timeline (one extra query, RLS lets admins read profiles).
   const actorIds = [...new Set(historyRows.map((h) => h.changed_by).filter((id): id is string => id !== null))];
   const actorLabels = new Map<string, string>();
   if (actorIds.length > 0) {
-    const { data: profiles, error: profilesError } = await supabase
-      .from('profiles')
-      .select('id, email, full_name')
-      .in('id', actorIds);
+    const { data: profiles, error: profilesError } = await supabase.from('profiles').select('id, email, full_name').in('id', actorIds);
     if (profilesError) throw profilesError;
     for (const p of profiles as unknown as DbProfileRow[]) {
       const name = p.full_name?.trim();
@@ -517,90 +323,35 @@ export async function getAdminOrder(publicId: string): Promise<AdminOrderDetail 
     }
   }
 
-  const proofRequests: ProofRequest[] = paymentRows
-    .filter((p) => p.proof_path !== null)
-    .map((p) => ({ key: p.id, orderId: row.id, path: p.proof_path as string }));
+  const proofRequests: ProofRequest[] = paymentRows.filter((p) => p.proof_path !== null).map((p) => ({ key: p.id, orderId: row.id, path: p.proof_path as string }));
   const proofLinks = await signProofLinks(proofRequests);
 
   const payments = paymentRows.map((p) => mapPayment(p, proofLinks.get(p.id) ?? null));
-  const history: AdminHistoryEntry[] = historyRows.map((h) => ({
-    id: h.id,
-    fromStatus: h.from_status,
-    toStatus: h.to_status,
-    note: h.note,
-    createdAt: h.created_at,
-    changedByLabel: h.changed_by === null ? null : (actorLabels.get(h.changed_by) ?? 'Administrateur'),
-  }));
+  const history: AdminHistoryEntry[] = historyRows.map((h) => ({ id: h.id, fromStatus: h.from_status, toStatus: h.to_status, note: h.note, createdAt: h.created_at, changedByLabel: h.changed_by === null ? null : (actorLabels.get(h.changed_by) ?? 'Administrateur') }));
 
   return {
-    id: row.id,
-    publicId: row.public_id,
-    customerName: row.customer_name,
-    phone: row.phone,
-    wilayaCode: row.wilaya_code,
-    wilayaNameFr: row.wilaya_name_fr,
-    wilayaNameAr: row.wilaya_name_ar,
-    commune: row.commune,
-    address: row.address,
-    deliveryType: row.delivery_type,
-    note: row.note,
-    subtotal: row.subtotal,
-    shipping: row.shipping,
-    total: row.total,
-    status: row.status,
-    carrier: row.carrier,
-    trackingNumber: row.tracking_number,
-    shippedAt: row.shipped_at,
-    deliveredAt: row.delivered_at,
-    createdAt: row.created_at,
-    items: itemRows.map(mapItem),
-    payments,
-    payment: payments[0] ?? null,
-    history,
+    id: row.id, publicId: row.public_id, customerName: row.customer_name, phone: row.phone, wilayaCode: row.wilaya_code, wilayaNameFr: row.wilaya_name_fr, wilayaNameAr: row.wilaya_name_ar, commune: row.commune, address: row.address, deliveryType: row.delivery_type, note: row.note, subtotal: row.subtotal, shipping: row.shipping, total: row.total, status: row.status, carrier: row.carrier, trackingNumber: row.tracking_number, shippedAt: row.shipped_at, deliveredAt: row.delivered_at, createdAt: row.created_at, items: itemRows.map(mapItem), payments, payment: payments[0] ?? null, history,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Dashboard
-// ---------------------------------------------------------------------------
 
 export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   await requireAdmin();
-  const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.rpc('admin_dashboard_metrics', {
-    p_tz: ADMIN_TZ,
-    p_low_stock: LOW_STOCK_THRESHOLD,
+  return getOrSetCache(CACHE_KEYS.dashboardMetrics, 30, async () => {
+    const supabase = createSupabaseServiceRoleClient();
+    const { data, error } = await supabase.rpc('admin_dashboard_metrics', {
+      p_tz: ADMIN_TZ,
+      p_low_stock: LOW_STOCK_THRESHOLD,
+    });
+    if (error) throw error;
+    return parseDashboardMetrics(data);
   });
-  if (error) throw error;
-  return parseDashboardMetrics(data);
 }
 
-// ---------------------------------------------------------------------------
-// BaridiMob verification queue
-// ---------------------------------------------------------------------------
-
-const QUEUE_SELECT =
-  'id, order_id, status, amount, proof_path, reject_reason, verified_at, updated_at, order:orders!inner(public_id, customer_name, phone, wilaya_name_fr, status)';
+const QUEUE_SELECT = 'id, order_id, status, amount, proof_path, reject_reason, verified_at, updated_at, order:orders!inner(public_id, customer_name, phone, wilaya_name_fr, status)';
 
 function mapQueueRow(row: DbQueueRow, proof: ProofLink | null): ProofQueueItem | null {
   if (!row.order) return null;
-  return {
-    paymentId: row.id,
-    orderId: row.order_id,
-    publicId: row.order.public_id,
-    customerName: row.order.customer_name,
-    phone: row.order.phone,
-    wilayaName: row.order.wilaya_name_fr,
-    orderStatus: row.order.status,
-    amount: row.amount,
-    status: row.status,
-    proofPath: row.proof_path,
-    proof,
-    rejectReason: row.reject_reason,
-    // Last activity on the payment row: the proof upload time once a proof exists.
-    uploadedAt: row.updated_at,
-    reviewedAt: row.verified_at,
-  };
+  return { paymentId: row.id, orderId: row.order_id, publicId: row.order.public_id, customerName: row.order.customer_name, phone: row.order.phone, wilayaName: row.order.wilaya_name_fr, orderStatus: row.order.status, amount: row.amount, status: row.status, proofPath: row.proof_path, proof, rejectReason: row.reject_reason, uploadedAt: row.updated_at, reviewedAt: row.verified_at };
 }
 
 export async function listProofQueue(): Promise<ProofQueue> {
@@ -608,30 +359,9 @@ export async function listProofQueue(): Promise<ProofQueue> {
   const supabase = await createSupabaseServerClient();
 
   const [toVerifyRes, awaitingRes, rejectedRes] = await Promise.all([
-    supabase
-      .from('payments')
-      .select(QUEUE_SELECT)
-      .eq('method', 'manual_baridimob')
-      .eq('status', 'awaiting_verification')
-      .not('proof_path', 'is', null)
-      .order('updated_at', { ascending: true })
-      .limit(100),
-    supabase
-      .from('payments')
-      .select(QUEUE_SELECT)
-      .eq('method', 'manual_baridimob')
-      .eq('status', 'awaiting_verification')
-      .is('proof_path', null)
-      .order('created_at', { ascending: true })
-      .limit(100),
-    supabase
-      .from('payments')
-      .select(QUEUE_SELECT)
-      .eq('method', 'manual_baridimob')
-      .eq('status', 'failed')
-      .not('reject_reason', 'is', null)
-      .order('verified_at', { ascending: false })
-      .limit(20),
+    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'awaiting_verification').not('proof_path', 'is', null).order('updated_at', { ascending: true }).limit(100),
+    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'awaiting_verification').is('proof_path', null).order('created_at', { ascending: true }).limit(100),
+    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'failed').not('reject_reason', 'is', null).order('verified_at', { ascending: false }).limit(20),
   ]);
 
   if (toVerifyRes.error) throw toVerifyRes.error;
@@ -642,20 +372,10 @@ export async function listProofQueue(): Promise<ProofQueue> {
   const awaitingRows = awaitingRes.data as unknown as DbQueueRow[];
   const rejectedRows = rejectedRes.data as unknown as DbQueueRow[];
 
-  const proofLinks = await signProofLinks(
-    toVerifyRows
-      .filter((r) => r.proof_path !== null)
-      .map((r) => ({ key: r.id, orderId: r.order_id, path: r.proof_path as string })),
-  );
+  const proofLinks = await signProofLinks(toVerifyRows.filter((r) => r.proof_path !== null).map((r) => ({ key: r.id, orderId: r.order_id, path: r.proof_path as string })));
 
   const toItems = (rows: DbQueueRow[], withProof: boolean): ProofQueueItem[] =>
-    rows
-      .map((r) => mapQueueRow(r, withProof ? (proofLinks.get(r.id) ?? null) : null))
-      .filter((item): item is ProofQueueItem => item !== null);
+    rows.map((r) => mapQueueRow(r, withProof ? (proofLinks.get(r.id) ?? null) : null)).filter((item): item is ProofQueueItem => item !== null);
 
-  return {
-    toVerify: toItems(toVerifyRows, true),
-    awaitingProof: toItems(awaitingRows, false),
-    rejected: toItems(rejectedRows, false),
-  };
+  return { toVerify: toItems(toVerifyRows, true), awaitingProof: toItems(awaitingRows, false), rejected: toItems(rejectedRows, false) };
 }

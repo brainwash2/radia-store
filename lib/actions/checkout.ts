@@ -22,10 +22,12 @@ export async function createOrderAction(_prev: CheckoutState, formData: FormData
   const parsed = checkoutSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const h = await headers(); const ip = ipFromHeaders(h); const phone = parsed.data.phone.replace(/[\s-]/g, "").replace(/^\+213/, "0");
-  const rlIp = await checkAndConsumeRateLimit("login" as unknown as "login", `checkout_ip:${ip}`);
+  
+  const rlIp = await checkAndConsumeRateLimit('checkout_ip', `checkout_ip:${ip}`);
   if (!rlIp.ok) return { ok: false, error: "Trop de tentatives. Réessayez." };
-  const rlPhone = await checkAndConsumeRateLimit("register" as unknown as "register", `checkout_phone:${phone}`);
+  const rlPhone = await checkAndConsumeRateLimit('checkout_phone', `checkout_phone:${phone}`);
   if (!rlPhone.ok) return { ok: false, error: "Trop de commandes pour ce numéro." };
+  
   const currentUser = await getCurrentUser();
   const supabase = createSupabaseServiceRoleClient();
   const { data, error } = await supabase.rpc("create_order_atomic", { p_customer_name: parsed.data.customerName, p_phone: phone, p_wilaya_code: parsed.data.wilayaCode, p_commune: parsed.data.commune, p_address: parsed.data.address, p_delivery_type: parsed.data.deliveryType, p_note: parsed.data.note || null, p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never, p_payment_method: parsed.data.paymentMethod, p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(), p_honeypot: parsed.data.honeypot || null, p_customer_id: currentUser?.id ?? null } as never);

@@ -2,20 +2,28 @@ import createMiddleware from 'next-intl/middleware';
 import type { NextRequest } from 'next/server';
 import { routing } from './i18n/routing';
 import { updateSupabaseSession } from './lib/supabase/middleware';
+import { buildSecurityHeaders } from './lib/security/headers';
 
 const intlMiddleware = createMiddleware(routing);
 
 export default async function proxy(request: NextRequest) {
-  // 1. Refresh Supabase session cookies. This also mutates `request.cookies`
-  //    so the downstream next-intl middleware sees the refreshed session.
-  const supabaseResponse = await updateSupabaseSession(request);
+  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+  const { csp, headers: securityHeaders } = buildSecurityHeaders(nonce);
 
-  // 2. Run next-intl (locale routing).
+  request.headers.set('x-nonce', nonce);
+  request.headers.set('Content-Security-Policy', csp);
+
+  const supabaseResponse = await updateSupabaseSession(request);
   const intlResponse = await intlMiddleware(request);
 
-  // 3. Merge any cookies Supabase set onto the intl response.
   for (const cookie of supabaseResponse.cookies.getAll()) {
     intlResponse.cookies.set(cookie);
+  }
+
+  intlResponse.headers.set('Content-Security-Policy', csp);
+  intlResponse.headers.set('x-nonce', nonce);
+  for (const [key, value] of Object.entries(securityHeaders)) {
+    intlResponse.headers.set(key, value);
   }
 
   return intlResponse;

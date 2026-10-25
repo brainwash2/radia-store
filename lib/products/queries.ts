@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import type { Product, LocalizedString, ProductColor, ProductVariant } from '@/lib/types';
 import { sanitizeSearchTerm, buildSearchOr } from './search';
+import { searchProducts } from '@/lib/search/meilisearch';
 
 const IMAGE_BUCKET = 'product-images';
 function imageUrlFromPath(path: string): string {
@@ -44,12 +45,23 @@ export function matchesPriceRange(product: Product, min?: number, max?: number):
   if (max !== undefined && effective > max) return false;
   return true;
 }
+
 export async function listProducts(filters: ProductFilters): Promise<Product[]> {
   const supabase = await createSupabaseServerClient();
   let query = supabase.from('products').select(PRODUCT_SELECT);
   if (filters.category) query = query.eq('category.slug', filters.category);
+
   const term = sanitizeSearchTerm(filters.q || '');
-  if (term) query = query.or(buildSearchOr(term));
+  if (term) {
+    const meiliHits = await searchProducts(term);
+    if (meiliHits !== null) {
+      if (meiliHits.length === 0) return [];
+      query = query.in('id', meiliHits.map((h) => h.id));
+    } else {
+      query = query.or(buildSearchOr(term));
+    }
+  }
+
   if (filters.sort === 'new') query = query.order('is_new', { ascending: false }).order('created_at', { ascending: false });
   else if (filters.sort === 'best') query = query.order('is_best_seller', { ascending: false });
   const { data, error } = await query;
@@ -62,6 +74,7 @@ export async function listProducts(filters: ProductFilters): Promise<Product[]> 
   else if (filters.sort === 'desc') products.sort((a, b) => (b.salePrice ?? b.price) - (a.salePrice ?? a.price));
   return products;
 }
+
 export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('slug', slug).maybeSingle();
@@ -114,10 +127,7 @@ export async function listAdminProductsPage(filters: AdminProductFilters): Promi
   const { createSupabaseServiceRoleClient } = await import('@/lib/supabase/server');
   const supabase = createSupabaseServiceRoleClient();
 
-  let query = supabase
-    .from('products')
-    .select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)', { count: 'exact' })
-    .eq('is_active', true);
+  let query = supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)', { count: 'exact' }).eq('is_active', true);
 
   if (filters.q) {
     const term = sanitizeSearchTerm(filters.q);

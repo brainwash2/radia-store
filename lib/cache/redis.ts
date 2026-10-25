@@ -23,3 +23,15 @@ export async function getOrSetCache<T>(key: string, ttlSeconds: number, compute:
   }
   return fresh;
 }
+
+export async function invalidateCache(key: string): Promise<void> {
+  try {
+    await getRedis().del(key);
+  } catch (err) {
+    console.error('[cache] invalidate failed (non-fatal):', err);
+  }
+}
+
+export const CACHE_KEYS = {
+  dashboardMetrics: 'admin:dashboard-metrics',
+} as const;
