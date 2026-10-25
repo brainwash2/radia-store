@@ -1,6 +1,7 @@
 Directory structure:
 └── Radia/
     ├── components.json
+    ├── docker-compose.yml
     ├── eslint.config.mjs
     ├── next.config.ts
     ├── package.json
@@ -11,7 +12,6 @@ Directory structure:
     ├── ROLE.md
     ├── tsconfig.json
     ├── vitest.config.mts
-    ├── .env.example
     ├── .nvmrc
     ├── app/
     │   ├── fonts.ts
@@ -24,6 +24,15 @@ Directory structure:
     │   │   ├── page.tsx
     │   │   ├── about/
     │   │   │   └── page.tsx
+    │   │   ├── account/
+    │   │   │   ├── layout.tsx
+    │   │   │   ├── page.tsx
+    │   │   │   ├── orders/
+    │   │   │   │   ├── page.tsx
+    │   │   │   │   └── [publicId]/
+    │   │   │   │       └── page.tsx
+    │   │   │   └── profile/
+    │   │   │       └── page.tsx
     │   │   ├── admin/
     │   │   │   ├── layout.tsx
     │   │   │   ├── page.tsx
@@ -35,7 +44,11 @@ Directory structure:
     │   │   │   │           └── page.tsx
     │   │   │   ├── payments/
     │   │   │   │   └── page.tsx
-    │   │   │   └── products/
+    │   │   │   ├── products/
+    │   │   │   │   └── page.tsx
+    │   │   │   ├── shipping/
+    │   │   │   │   └── page.tsx
+    │   │   │   └── users/
     │   │   │       └── page.tsx
     │   │   ├── auth/
     │   │   │   └── callback/
@@ -74,9 +87,18 @@ Directory structure:
     │   ├── site-header.tsx
     │   ├── store-provider.tsx
     │   ├── whatsapp-float.tsx
+    │   ├── account/
+    │   │   ├── account-nav.tsx
+    │   │   ├── account-requests-panel.tsx
+    │   │   ├── order-tracking-timeline.tsx
+    │   │   ├── otp-claim-card.tsx
+    │   │   └── profile-address-form.tsx
     │   ├── admin/
+    │   │   ├── account-requests-queue.tsx
     │   │   ├── admin-nav.tsx
+    │   │   ├── admin-orders-table.tsx
     │   │   ├── admin-products-table.tsx
+    │   │   ├── data-table.tsx
     │   │   ├── metric-card.tsx
     │   │   ├── order-filters.tsx
     │   │   ├── order-status-actions.tsx
@@ -84,7 +106,9 @@ Directory structure:
     │   │   ├── print-button.tsx
     │   │   ├── product-form-dialog.tsx
     │   │   ├── proof-viewer.tsx
-    │   │   └── status-badge.tsx
+    │   │   ├── shipping-rates-table.tsx
+    │   │   ├── status-badge.tsx
+    │   │   └── users-table.tsx
     │   ├── auth/
     │   │   ├── auth-provider.tsx
     │   │   ├── login-form.tsx
@@ -112,33 +136,49 @@ Directory structure:
     │   ├── actions/
     │   │   ├── admin-orders.ts
     │   │   ├── admin-products.ts
+    │   │   ├── admin-shipping.ts
+    │   │   ├── admin-users.ts
     │   │   ├── auth.ts
     │   │   ├── baridimob.ts
-    │   │   └── checkout.ts
+    │   │   ├── checkout.ts
+    │   │   └── customer-account.ts
     │   ├── admin/
     │   │   ├── filters.ts
     │   │   ├── format.ts
     │   │   ├── guard.ts
     │   │   ├── orders.ts
+    │   │   ├── shipping.ts
     │   │   ├── slip.ts
-    │   │   └── types.ts
+    │   │   ├── types.ts
+    │   │   └── users.ts
     │   ├── auth/
     │   │   ├── admin.ts
+    │   │   ├── otp.ts
     │   │   ├── rate-limit.test.ts
     │   │   ├── rate-limit.ts
     │   │   ├── require-user.ts
     │   │   ├── secrets.ts
     │   │   └── session.ts
+    │   ├── cache/
+    │   │   └── redis.ts
+    │   ├── customer/
+    │   │   └── orders.ts
     │   ├── db/
     │   │   └── shipping.ts
+    │   ├── geo/
+    │   │   └── wilayas.ts
     │   ├── orders/
     │   │   ├── confirmation-token.ts
     │   │   ├── errors.ts
     │   │   └── transitions.ts
+    │   ├── otp/
+    │   │   └── sender.ts
     │   ├── products/
     │   │   ├── queries.test.ts
     │   │   ├── queries.ts
     │   │   └── search.ts
+    │   ├── search/
+    │   │   └── meilisearch.ts
     │   ├── supabase/
     │   │   ├── client.ts
     │   │   ├── middleware.ts
@@ -173,7 +213,10 @@ Directory structure:
     │   │   ├── 0019_admin_ops.sql
     │   │   ├── 0020_fix_create_order_atomic.sql
     │   │   ├── 0021_public_wilayas.sql
-    │   │   └── 0022_fix_service_role_grants.sql
+    │   │   ├── 0022_fix_service_role_grants.sql
+    │   │   ├── 0023_step7_gaps.sql
+    │   │   ├── 0024_customer_account.sql
+    │   │   └── 0025_fix_step8_grants.sql
     │   └── tests/
     │       └── database/
     │           ├── 01_anon.test.sql
@@ -230,6 +273,28 @@ FILE: components.json
     "hooks": "@/hooks"
   }
 }
+
+
+
+================================================
+FILE: docker-compose.yml
+================================================
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes: ["redis-data:/data"]
+  meilisearch:
+    image: getmeili/meilisearch:v1.11
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: "${MEILI_MASTER_KEY}"
+      MEILI_ENV: "production"
+    volumes: ["meili-data:/meili_data"]
+volumes:
+  redis-data:
+  meili-data:
 
 
 
@@ -317,9 +382,7 @@ FILE: package.json
   "name": "radiastore",
   "version": "0.1.0",
   "private": true,
-  "engines": {
-    "node": ">=24"
-  },
+  "engines": { "node": ">=24" },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -338,6 +401,7 @@ FILE: package.json
     "@radix-ui/react-slot": "^1.5.0",
     "@supabase/ssr": "^0.7.0",
     "@supabase/supabase-js": "^2.58.0",
+    "@tanstack/react-table": "^8.21.3",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.0.0",
@@ -350,7 +414,9 @@ FILE: package.json
     "sonner": "^2.0.0",
     "tailwind-merge": "^2.5.2",
     "zod": "^3.23.8",
-    "zustand": "^5.0.15"
+    "zustand": "^5.0.15",
+    "ioredis": "^5.4.1",
+    "meilisearch": "^0.41.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.0",
@@ -619,41 +685,6 @@ export default defineConfig({
     exclude: ['node_modules', '.next', 'dist'],
   },
 });
-
-
-
-================================================
-FILE: .env.example
-================================================
-# ---------------------------------------------------------------------------
-# RadiaStore — environment variable names only. Copy to .env.local.
-# Never commit .env.local. Values below are placeholders.
-# ---------------------------------------------------------------------------
-
-# Supabase (Step 2)
-NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
-
-# Legacy JWT anon key (current @supabase/ssr default):
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-
-# New publishable key (sb_publishable_...). Use once the project adopts the new API keys:
-# NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
-
-# Server-only service-role key. Never expose to the browser.
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-
-# New secret key (sb_secret_...). Use once the project adopts the new API keys:
-# SUPABASE_SECRET_KEY=sb_secret_...
-
-# Chargily Pay (Step 6; not enabled at launch)
-CHARGILY_PUBLIC_KEY=test_pk_...
-CHARGILY_SECRET_KEY=test_sk_...
-
-# Automation outbox webhook signature (Step 5 / Step 12)
-AUTOMATION_WEBHOOK_SECRET=change-me
-
-# Public site URL (no trailing slash)
-NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 
 
@@ -965,6 +996,274 @@ function Stat({ icon, value, label }: { icon: React.ReactNode; value: string; la
 
 
 ================================================
+FILE: app/[locale]/account/layout.tsx
+================================================
+import type { Metadata } from 'next';
+import { AccountNav } from '@/components/account/account-nav';
+import { requireAccountPage } from '@/lib/auth/require-user';
+
+export const metadata: Metadata = {
+  title: 'Mon compte — RadiaStore',
+  robots: { index: false, follow: false },
+};
+
+export default async function AccountLayout({ children }: { children: React.ReactNode }) {
+  await requireAccountPage('/account');
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-6 md:px-8 md:py-10">
+      <div className="mb-6 space-y-3">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore · Mon compte</p>
+        <AccountNav />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: app/[locale]/account/page.tsx
+================================================
+import { Link } from '@/i18n/routing';
+import { requireAccountPage } from '@/lib/auth/require-user';
+import { listCustomerOrders } from '@/lib/customer/orders';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { OtpClaimCard } from '@/components/account/otp-claim-card';
+import { formatPrice } from '@/lib/format';
+
+export default async function AccountOverviewPage() {
+  const user = await requireAccountPage('/account');
+  const supabase = await createSupabaseServerClient();
+  const [{ data: profile }, orders] = await Promise.all([
+    supabase.from('profiles').select('full_name, email, phone, phone_verified_at').eq('id', user.id).maybeSingle(),
+    listCustomerOrders(),
+  ]);
+
+  const totalSpent = orders.filter((o) => o.status !== 'cancelled').reduce((sum, o) => sum + o.total, 0);
+
+  return (
+    <div className="space-y-8">
+      <header>
+        <h1 className="font-serif text-3xl md:text-4xl">Bonjour {profile?.full_name || user.email}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{user.email}</p>
+      </header>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-md border border-border bg-card p-4 shadow-sm">
+          <p className="text-xs uppercase tracking-wider text-muted-foreground">Commandes</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">{orders.length}</p>
+          <Link href="/account/orders" className="mt-2 inline-block text-sm font-medium text-primary hover:underline">Voir l’historique →</Link>
+        </div>
+        <div className="rounded-md border border-border bg-card p-4 shadow-sm">
+          <p className="text-xs uppercase tracking-wider text-muted-foreground">Total dépensé</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">{formatPrice(totalSpent)}</p>
+          <p className="mt-2 text-xs text-muted-foreground">Hors commandes annulées</p>
+        </div>
+      </div>
+
+      {!profile?.phone_verified_at ? (
+        <OtpClaimCard initialPhone={profile?.phone ?? ''} />
+      ) : (
+        <div className="rounded-md border border-border bg-card p-4 shadow-sm">
+          <p className="text-sm">Téléphone vérifié : <span className="font-medium">{profile.phone}</span></p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: app/[locale]/account/orders/page.tsx
+================================================
+import { Link } from '@/i18n/routing';
+import { requireAccountPage } from '@/lib/auth/require-user';
+import { listCustomerOrders } from '@/lib/customer/orders';
+import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
+import { formatDateTime } from '@/lib/admin/format';
+import { formatPrice } from '@/lib/format';
+
+export default async function AccountOrdersPage() {
+  await requireAccountPage('/account/orders');
+  const orders = await listCustomerOrders();
+
+  if (orders.length === 0) {
+    return (
+      <div className="space-y-4">
+        <h1 className="font-serif text-3xl">Mes commandes</h1>
+        <p className="rounded-md border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
+          Aucune commande pour le moment. Si vous avez déjà commandé en tant qu’invité, vérifiez votre téléphone
+          depuis l’aperçu du compte pour les retrouver ici.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <h1 className="font-serif text-3xl">Mes commandes</h1>
+      <ul className="space-y-3">
+        {orders.map((order) => (
+          <li key={order.id}>
+            <Link href={`/account/orders/${order.publicId}`} className="block rounded-md border border-border bg-card p-4 shadow-sm hover:border-primary/60">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-xs text-muted-foreground">{order.publicId}</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {order.itemCount} article{order.itemCount > 1 ? 's' : ''} · {formatDateTime(order.createdAt)}
+                  </p>
+                </div>
+                <OrderStatusBadge status={order.status} />
+              </div>
+              <div className="mt-3 flex items-center justify-between">
+                {order.paymentMethod && order.paymentStatus ? <PaymentStatusBadge status={order.paymentStatus} /> : <span />}
+                <p className="font-medium tabular-nums">{formatPrice(order.total)}</p>
+              </div>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: app/[locale]/account/orders/[publicId]/page.tsx
+================================================
+import { notFound } from 'next/navigation';
+import { requireAccountPage } from '@/lib/auth/require-user';
+import { getCustomerOrder } from '@/lib/customer/orders';
+import { OrderTrackingTimeline } from '@/components/account/order-tracking-timeline';
+import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
+import { formatDateTime, formatPhone } from '@/lib/admin/format';
+import { formatPrice } from '@/lib/format';
+import { PAYMENT_METHOD_LABELS_FR } from '@/lib/orders/transitions';
+
+type Props = { params: Promise<{ publicId: string }> };
+
+export default async function AccountOrderDetailPage({ params }: Props) {
+  await requireAccountPage('/account/orders');
+  const { publicId } = await params;
+  const order = await getCustomerOrder(publicId);
+  if (!order) notFound();
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-serif text-2xl md:text-3xl">Commande {order.publicId}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{formatDateTime(order.createdAt)}</p>
+        </div>
+        <OrderStatusBadge status={order.status} />
+      </header>
+
+      <section className="rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
+        <h2 className="mb-4 font-serif text-lg">Suivi</h2>
+        <OrderTrackingTimeline status={order.status} shippedAt={order.shippedAt} deliveredAt={order.deliveredAt} />
+        {order.carrier ? (
+          <p className="mt-4 text-sm text-muted-foreground">
+            Transporteur : {order.carrier}{order.trackingNumber ? ` · N° de suivi : ${order.trackingNumber}` : ''}
+          </p>
+        ) : null}
+      </section>
+
+      <section className="grid gap-6 md:grid-cols-2">
+        <div className="rounded-md border border-border bg-card p-4 shadow-sm">
+          <h2 className="mb-3 font-serif text-lg">Livraison</h2>
+          <p className="text-sm">{order.customerName}</p>
+          <p className="text-sm text-muted-foreground">{formatPhone(order.phone)}</p>
+          <p className="mt-2 text-sm">{order.address}</p>
+          <p className="text-sm text-muted-foreground">{order.commune}, {order.wilayaNameFr}</p>
+          <p className="mt-2 text-xs uppercase tracking-wider text-muted-foreground">
+            {order.deliveryType === 'home' ? 'Livraison à domicile' : 'Retrait en point relais'}
+          </p>
+        </div>
+        <div className="rounded-md border border-border bg-card p-4 shadow-sm">
+          <h2 className="mb-3 font-serif text-lg">Paiement</h2>
+          {order.payment ? (
+            <>
+              <p className="text-sm">{PAYMENT_METHOD_LABELS_FR[order.payment.method]}</p>
+              <PaymentStatusBadge status={order.payment.status} className="mt-2" />
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">—</p>
+          )}
+          <dl className="mt-4 space-y-1 text-sm">
+            <div className="flex justify-between"><dt className="text-muted-foreground">Sous-total</dt><dd className="tabular-nums">{formatPrice(order.subtotal)}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Livraison</dt><dd className="tabular-nums">{formatPrice(order.shipping)}</dd></div>
+            <div className="flex justify-between font-medium"><dt>Total</dt><dd className="tabular-nums">{formatPrice(order.total)}</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section className="rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
+        <h2 className="mb-4 font-serif text-lg">Articles</h2>
+        <ul className="divide-y divide-border">
+          {order.items.map((item) => (
+            <li key={item.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <span>
+                <span className="block font-medium">{item.name}</span>
+                <span className="block text-xs text-muted-foreground">{item.size} · {item.color} · × {item.quantity}</span>
+              </span>
+              <span className="tabular-nums">{formatPrice(item.lineTotal)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: app/[locale]/account/profile/page.tsx
+================================================
+import { requireAccountPage } from '@/lib/auth/require-user';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { listActiveWilayas } from '@/lib/geo/wilayas';
+import { ProfileAddressForm } from '@/components/account/profile-address-form';
+import { AccountRequestsPanel } from '@/components/account/account-requests-panel';
+
+export default async function AccountProfilePage() {
+  const user = await requireAccountPage('/account/profile');
+  const supabase = await createSupabaseServerClient();
+  const [{ data: profile }, wilayas] = await Promise.all([
+    supabase.from('profiles').select('full_name, address_wilaya_code, address_commune, address_line, address_delivery_type').eq('id', user.id).maybeSingle(),
+    listActiveWilayas(),
+  ]);
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="font-serif text-3xl">Profil & adresse</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Enregistrez une adresse pour la pré-remplir à votre prochaine commande.</p>
+      </div>
+
+      <ProfileAddressForm
+        wilayas={wilayas}
+        initial={{
+          fullName: profile?.full_name ?? '',
+          wilayaCode: profile?.address_wilaya_code ?? null,
+          commune: profile?.address_commune ?? '',
+          addressLine: profile?.address_line ?? '',
+          deliveryType: profile?.address_delivery_type ?? 'home',
+        }}
+      />
+
+      <AccountRequestsPanel />
+    </div>
+  );
+}
+
+
+
+================================================
 FILE: app/[locale]/admin/layout.tsx
 ================================================
 import type { Metadata } from 'next';
@@ -1002,10 +1301,26 @@ import { getDashboardMetrics } from '@/lib/admin/orders';
 import { formatDate, formatDateTime } from '@/lib/admin/format';
 import { formatPrice } from '@/lib/format';
 import { ORDER_STATUSES, STATUS_LABELS_FR } from '@/lib/orders/transitions';
+import type { DashboardMetrics } from '@/lib/admin/types';
 
 export default async function AdminDashboardPage() {
   await requireAdminPage();
-  const m = await getDashboardMetrics();
+  
+  let m: DashboardMetrics;
+  try {
+    m = await getDashboardMetrics();
+  } catch (error) {
+    console.error('[admin/dashboard] failed to load metrics:', error);
+    return (
+      <div className="space-y-6">
+        <h1 className="font-serif text-3xl md:text-4xl">Tableau de bord</h1>
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 p-6 text-destructive">
+          <h2 className="font-serif text-xl font-semibold">Erreur de chargement</h2>
+          <p className="mt-2 text-sm">Impossible de récupérer les métriques. Veuillez vérifier vos accès à la base de données ou réessayer plus tard.</p>
+        </div>
+      </div>
+    );
+  }
 
   const maxStatusCount = Math.max(1, ...ORDER_STATUSES.map((s) => m.ordersByStatus[s]));
 
@@ -1163,18 +1478,17 @@ FILE: app/[locale]/admin/orders/page.tsx
 ================================================
 import { Link } from '@/i18n/routing';
 import { OrderFiltersForm } from '@/components/admin/order-filters';
-import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
+import { AdminOrdersTable } from '@/components/admin/admin-orders-table';
 import { requireAdminPage } from '@/lib/admin/guard';
 import { listAdminOrders, parseOrderFilters } from '@/lib/admin/orders';
-import { hasActiveFilters, ordersQueryString } from '@/lib/admin/filters';
+import { hasActiveFilters } from '@/lib/admin/filters';
 import { formatDateTime, formatPhone } from '@/lib/admin/format';
-import type { AdminOrderListRow } from '@/lib/admin/types';
+import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
 import { formatPrice } from '@/lib/format';
 import { PAYMENT_METHOD_LABELS_FR } from '@/lib/orders/transitions';
+import type { AdminOrderListRow } from '@/lib/admin/types';
 
-type Props = {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-};
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 function PaymentCell({ row }: { row: AdminOrderListRow }) {
   if (row.paymentMethod === null || row.paymentStatus === null) {
@@ -1195,9 +1509,6 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
   const result = await listAdminOrders(filters);
   const { rows } = result;
 
-  const prevHref = result.page > 1 ? `/admin/orders${ordersQueryString(filters, { page: result.page - 1 })}` : null;
-  const nextHref = result.page < result.pageCount ? `/admin/orders${ordersQueryString(filters, { page: result.page + 1 })}` : null;
-
   return (
     <div className="space-y-6">
       <header>
@@ -1216,7 +1527,6 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
         </p>
       ) : (
         <>
-          {/* Phones and small tablets: one card per order. */}
           <ul className="space-y-3 md:hidden">
             {rows.map((row) => (
               <li key={row.id}>
@@ -1246,67 +1556,7 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
             ))}
           </ul>
 
-          {/* Desktop: table. */}
-          <div className="hidden overflow-x-auto rounded-md border border-border bg-card shadow-sm md:block">
-            <table className="w-full min-w-[860px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
-                  <th scope="col" className="p-3">Commande</th>
-                  <th scope="col" className="p-3">Date</th>
-                  <th scope="col" className="p-3">Client</th>
-                  <th scope="col" className="p-3">Wilaya</th>
-                  <th scope="col" className="p-3">Paiement</th>
-                  <th scope="col" className="p-3 text-right">Total</th>
-                  <th scope="col" className="p-3">Statut</th>
-                  <th scope="col" className="p-3"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className="border-b border-border last:border-0 hover:bg-secondary/40">
-                    <td className="p-3 font-mono text-xs">{row.publicId}</td>
-                    <td className="whitespace-nowrap p-3 text-muted-foreground">{formatDateTime(row.createdAt)}</td>
-                    <td className="p-3">
-                      <p className="font-medium">{row.customerName}</p>
-                      <p className="text-xs text-muted-foreground">{formatPhone(row.phone)}</p>
-                    </td>
-                    <td className="p-3">{row.wilayaName}</td>
-                    <td className="p-3"><PaymentCell row={row} /></td>
-                    <td className="whitespace-nowrap p-3 text-right font-medium tabular-nums">{formatPrice(row.total)}</td>
-                    <td className="p-3"><OrderStatusBadge status={row.status} /></td>
-                    <td className="p-3 text-right">
-                      <Link
-                        href={`/admin/orders/${row.publicId}`}
-                        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-                      >
-                        Voir
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
-            {prevHref ? (
-              <Link href={prevHref} className="inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 text-sm hover:bg-secondary">
-                ← Précédent
-              </Link>
-            ) : (
-              <span />
-            )}
-            <span className="text-sm text-muted-foreground">
-              Page {result.page} / {result.pageCount}
-            </span>
-            {nextHref ? (
-              <Link href={nextHref} className="inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 text-sm hover:bg-secondary">
-                Suivant →
-              </Link>
-            ) : (
-              <span />
-            )}
-          </nav>
+          <AdminOrdersTable rows={rows} page={result.page} pageCount={result.pageCount} />
         </>
       )}
     </div>
@@ -1943,23 +2193,100 @@ FILE: app/[locale]/admin/products/page.tsx
 import { getTranslations } from 'next-intl/server';
 import { AdminProductsTable } from '@/components/admin/admin-products-table';
 import { requireAdminPage } from '@/lib/admin/guard';
-import { listAdminProducts, listCategories } from '@/lib/products/queries';
+import { listAdminProductsPage, listCategories } from '@/lib/products/queries';
 
-type Props = { params: Promise<{ locale: string }> };
+type Props = { params: Promise<{ locale: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-/** Product management (the Step 3/4 CRUD), moved here from /admin so the dashboard can take over /admin. */
-export default async function AdminProductsPage({ params }: Props) {
+function parsePage(raw: string | string[] | undefined): number {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  const n = v !== undefined ? Number(v) : 1;
+  return Number.isInteger(n) && n > 0 ? n : 1;
+}
+
+export default async function AdminProductsPage({ params, searchParams }: Props) {
   await requireAdminPage();
 
   const { locale } = await params;
+  const sp = await searchParams;
+  const page = parsePage(sp.page);
   const t = await getTranslations({ locale, namespace: 'Admin' });
-  const [products, categories] = await Promise.all([listAdminProducts(), listCategories()]);
+  const [productPage, categories] = await Promise.all([listAdminProductsPage({ page }), listCategories()]);
 
   return (
     <section className="rounded-md bg-card p-4 shadow-sm md:p-6">
       <h1 className="mb-5 font-serif text-3xl">{t('products')}</h1>
-      <AdminProductsTable products={products} categories={categories} />
+      <AdminProductsTable products={productPage.rows} categories={categories} page={productPage.page} pageCount={productPage.pageCount} />
     </section>
+  );
+}
+
+
+
+================================================
+FILE: app/[locale]/admin/shipping/page.tsx
+================================================
+import { requireAdminPage } from '@/lib/admin/guard';
+import { listAdminShippingRates } from '@/lib/admin/shipping';
+import { ShippingRatesTable } from '@/components/admin/shipping-rates-table';
+
+export default async function AdminShippingPage() {
+  await requireAdminPage();
+  const rows = await listAdminShippingRates();
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="font-serif text-3xl md:text-4xl">Tarifs de livraison</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {rows.length} wilayas · {rows.filter((r) => r.isActive).length} actives
+        </p>
+      </header>
+      <ShippingRatesTable rows={rows} />
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: app/[locale]/admin/users/page.tsx
+================================================
+import { requireAdminPage } from '@/lib/admin/guard';
+import { listAdminUsers, listPendingAccountRequests } from '@/lib/admin/users';
+import { AdminUsersTable } from '@/components/admin/users-table';
+import { AccountRequestsQueue } from '@/components/admin/account-requests-queue';
+
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+function parsePage(raw: string | string[] | undefined): number {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  const n = v !== undefined ? Number(v) : 1;
+  return Number.isInteger(n) && n > 0 ? n : 1;
+}
+
+export default async function AdminUsersPage({ searchParams }: Props) {
+  const admin = await requireAdminPage();
+  const sp = await searchParams;
+  const page = parsePage(sp.page);
+
+  const [userPage, pendingRequests] = await Promise.all([listAdminUsers({ page }), listPendingAccountRequests()]);
+
+  return (
+    <div className="space-y-10">
+      <header>
+        <h1 className="font-serif text-3xl md:text-4xl">Utilisateurs & rôles</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {userPage.total} utilisateur{userPage.total > 1 ? 's' : ''} · page {userPage.page} sur {userPage.pageCount}
+        </p>
+      </header>
+
+      <AdminUsersTable rows={userPage.rows} page={userPage.page} pageCount={userPage.pageCount} currentAdminId={admin.id} />
+
+      <section className="space-y-3 rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
+        <h2 className="font-serif text-xl">Demandes RGPD / Loi 18-05</h2>
+        <AccountRequestsQueue requests={pendingRequests} />
+      </section>
+    </div>
   );
 }
 
@@ -3913,6 +4240,389 @@ export function WhatsAppFloat() {
 
 
 ================================================
+FILE: components/account/account-nav.tsx
+================================================
+'use client';
+
+import { Link, usePathname } from '@/i18n/routing';
+import { cn } from '@/lib/utils';
+
+type NavItem = { href: string; label: string; exact?: boolean };
+
+const ITEMS: readonly NavItem[] = [
+  { href: '/account', label: 'Aperçu', exact: true },
+  { href: '/account/orders', label: 'Mes commandes' },
+  { href: '/account/profile', label: 'Profil & adresse' },
+];
+
+export function AccountNav() {
+  const pathname = usePathname();
+  return (
+    <nav aria-label="Mon compte" className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+      <ul className="flex min-w-max gap-1 border-b border-border">
+        {ITEMS.map((item) => {
+          const active = item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+          return (
+            <li key={item.href}>
+              <Link
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  '-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium transition-colors',
+                  active ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {item.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+
+
+================================================
+FILE: components/account/account-requests-panel.tsx
+================================================
+'use client';
+
+import { useState, useTransition } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { fileAccountRequestAction } from '@/lib/actions/customer-account';
+
+export function AccountRequestsPanel() {
+  const [filed, setFiled] = useState<'deletion' | 'export' | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const file = (type: 'deletion' | 'export') => {
+    startTransition(async () => {
+      const result = await fileAccountRequestAction(type);
+      if (result.ok) {
+        setFiled(type);
+        toast.success(type === 'deletion' ? 'Demande de suppression enregistrée. Notre équipe la traitera sous peu.' : 'Demande d’export enregistrée. Vos données vous seront envoyées par e-mail.');
+      } else if (result.error === 'already_pending') {
+        toast.info('Une demande est déjà en cours pour cette action.');
+      } else {
+        toast.error('Une erreur est survenue.');
+      }
+    });
+  };
+
+  return (
+    <div className="max-w-xl rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
+      <h2 className="font-serif text-lg">Mes données</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Conformément à la loi 18-05, vous pouvez demander une copie de vos données ou la suppression de votre compte.
+        Ces demandes sont traitées manuellement par notre équipe.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={() => file('export')} disabled={pending || filed === 'export'}>Exporter mes données</Button>
+        <Button type="button" variant="outline" className="text-destructive" onClick={() => file('deletion')} disabled={pending || filed === 'deletion'}>Supprimer mon compte</Button>
+      </div>
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: components/account/order-tracking-timeline.tsx
+================================================
+import { Check, Package, Truck, Home, XCircle, RotateCcw } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { OrderStatus } from '@/lib/types';
+import { STATUS_LABELS_FR } from '@/lib/orders/transitions';
+
+const HAPPY_PATH = ['new', 'confirmed', 'shipped', 'delivered'] as const;
+
+const STEP_ICONS: Record<(typeof HAPPY_PATH)[number], typeof Check> = {
+  new: Package,
+  confirmed: Check,
+  shipped: Truck,
+  delivered: Home,
+};
+
+export function OrderTrackingTimeline({ status, shippedAt, deliveredAt }: { status: OrderStatus; shippedAt: string | null; deliveredAt: string | null }) {
+  if (status === 'cancelled' || status === 'returned') {
+    const Icon = status === 'cancelled' ? XCircle : RotateCcw;
+    return (
+      <div className="flex items-center gap-3 text-destructive">
+        <Icon className="h-5 w-5" />
+        <span className="text-sm font-medium">{STATUS_LABELS_FR[status]}</span>
+      </div>
+    );
+  }
+
+  // Safe cast: we already returned early for 'cancelled' and 'returned'.
+  // No `any` used, so ESLint is happy.
+  const currentIndex = HAPPY_PATH.indexOf(status as typeof HAPPY_PATH[number]);
+
+  return (
+    <ol className="flex flex-col gap-0 sm:flex-row sm:items-start">
+      {HAPPY_PATH.map((step, i) => {
+        const Icon = STEP_ICONS[step];
+        const reached = i <= currentIndex;
+        const isLast = i === HAPPY_PATH.length - 1;
+        return (
+          <li key={step} className="flex flex-1 items-start gap-3 sm:flex-col sm:items-center sm:text-center">
+            <div className="flex items-center sm:flex-col">
+              <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2', reached ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-muted-foreground')}>
+                <Icon className="h-4 w-4" />
+              </span>
+              {!isLast ? <span className={cn('ms-4 h-0.5 w-10 sm:ms-0 sm:mt-4 sm:h-0.5 sm:w-full', i < currentIndex ? 'bg-primary' : 'bg-border')} /> : null}
+            </div>
+            <div className="pb-4 sm:pb-0 sm:pt-2">
+              <p className={cn('text-sm font-medium', reached ? 'text-foreground' : 'text-muted-foreground')}>{STATUS_LABELS_FR[step]}</p>
+              {step === 'shipped' && shippedAt ? <p className="text-xs text-muted-foreground">{shippedAt.slice(0, 10)}</p> : null}
+              {step === 'delivered' && deliveredAt ? <p className="text-xs text-muted-foreground">{deliveredAt.slice(0, 10)}</p> : null}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+
+
+================================================
+FILE: components/account/otp-claim-card.tsx
+================================================
+'use client';
+
+import { useState, useTransition } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { requestPhoneOtpAction, verifyPhoneOtpAction } from '@/lib/actions/customer-account';
+
+const ERROR_MESSAGES: Record<string, string> = {
+  invalid_input: 'Numéro invalide.',
+  invalid_phone: 'Numéro de téléphone algérien invalide (ex. 0555123456).',
+  rate_limited: 'Trop de tentatives. Réessayez dans quelques minutes.',
+  phone_already_claimed: 'Ce numéro est déjà vérifié sur un autre compte.',
+  sms_gateway_not_configured: 'L’envoi de SMS n’est pas encore activé. Contactez le support.',
+  code_expired: 'Code expiré. Demandez-en un nouveau.',
+  too_many_attempts: 'Trop d’essais pour ce code. Demandez-en un nouveau.',
+  invalid_code: 'Code incorrect.',
+  otp_request_failed: 'Une erreur est survenue. Réessayez.',
+  otp_verify_failed: 'Une erreur est survenue. Réessayez.',
+};
+
+export function OtpClaimCard({ initialPhone }: { initialPhone: string }) {
+  const [phone, setPhone] = useState(initialPhone);
+  const [code, setCode] = useState('');
+  const [step, setStep] = useState<'phone' | 'code'>('phone');
+  const [devCode, setDevCode] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const requestCode = () => {
+    startTransition(async () => {
+      const result = await requestPhoneOtpAction({ phone });
+      if (!result.ok) {
+        toast.error(ERROR_MESSAGES[result.error] ?? result.error);
+        return;
+      }
+      setStep('code');
+      setDevCode(result.data.devCode ?? null);
+      toast.success('Code envoyé.');
+    });
+  };
+
+  const verifyCode = () => {
+    startTransition(async () => {
+      const result = await verifyPhoneOtpAction({ phone, code });
+      if (!result.ok) {
+        toast.error(ERROR_MESSAGES[result.error] ?? result.error);
+        return;
+      }
+      if (result.data.claimedCount > 0) {
+        toast.success(
+          `Téléphone vérifié. ${result.data.claimedCount} commande${result.data.claimedCount > 1 ? 's' : ''} rattachée${result.data.claimedCount > 1 ? 's' : ''} à votre compte : ${result.data.claimedPublicIds.join(', ')}.`,
+          { duration: 10000 },
+        );
+      } else {
+        toast.success('Téléphone vérifié.');
+      }
+    });
+  };
+
+  return (
+    <div className="rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
+      <h2 className="font-serif text-xl">Vérifier mon téléphone</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Vérifiez le numéro utilisé lors de vos commandes passées en tant qu’invité pour les retrouver ici.
+      </p>
+
+      <div className="mt-4 max-w-sm space-y-3">
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium">Numéro de téléphone</span>
+          <Input type="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0555123456" disabled={step === 'code' || pending} />
+        </label>
+
+        {step === 'phone' ? (
+          <Button type="button" onClick={requestCode} disabled={pending || phone.trim().length < 9}>
+            {pending ? 'Envoi…' : 'Recevoir le code'}
+          </Button>
+        ) : (
+          <>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium">Code reçu</span>
+              <Input type="text" inputMode="numeric" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="123456" maxLength={6} />
+              {devCode ? (
+                <span className="block text-xs text-muted-foreground">
+                  Mode développement — code : <span className="font-mono">{devCode}</span> (SMS non encore activé, Step 12).
+                </span>
+              ) : null}
+            </label>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => setStep('phone')} disabled={pending}>Retour</Button>
+              <Button type="button" onClick={verifyCode} disabled={pending || code.length !== 6}>{pending ? 'Vérification…' : 'Vérifier'}</Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: components/account/profile-address-form.tsx
+================================================
+'use client';
+
+import { useState, useTransition } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { updateProfileAddressAction } from '@/lib/actions/customer-account';
+import type { WilayaOption } from '@/lib/geo/wilayas';
+
+const SELECT_CLASS = 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm';
+
+type Initial = { fullName: string; wilayaCode: number | null; commune: string; addressLine: string; deliveryType: 'home' | 'desk' };
+
+export function ProfileAddressForm({ wilayas, initial }: { wilayas: WilayaOption[]; initial: Initial }) {
+  const [fullName, setFullName] = useState(initial.fullName);
+  const [wilayaCode, setWilayaCode] = useState(initial.wilayaCode ? String(initial.wilayaCode) : '');
+  const [commune, setCommune] = useState(initial.commune);
+  const [addressLine, setAddressLine] = useState(initial.addressLine);
+  const [deliveryType, setDeliveryType] = useState<'home' | 'desk'>(initial.deliveryType);
+  const [pending, startTransition] = useTransition();
+
+  const save = () => {
+    startTransition(async () => {
+      const result = await updateProfileAddressAction({ fullName, wilayaCode: Number(wilayaCode), commune, addressLine, deliveryType });
+      if (result.ok) toast.success('Adresse enregistrée.');
+      else toast.error('Impossible d’enregistrer. Vérifiez les champs.');
+    });
+  };
+
+  const valid = fullName.trim().length > 0 && wilayaCode !== '' && commune.trim().length > 0 && addressLine.trim().length > 0;
+
+  return (
+    <div className="max-w-xl space-y-4 rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
+      <label className="block space-y-1.5">
+        <span className="text-sm font-medium">Nom complet</span>
+        <Input value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={120} />
+      </label>
+
+      <label className="block space-y-1.5">
+        <span className="text-sm font-medium">Wilaya</span>
+        <select className={SELECT_CLASS} value={wilayaCode} onChange={(e) => setWilayaCode(e.target.value)}>
+          <option value="">Sélectionner…</option>
+          {wilayas.map((w) => (
+            <option key={w.code} value={w.code}>{w.code} — {w.nameFr}</option>
+          ))}
+        </select>
+      </label>
+
+      <label className="block space-y-1.5">
+        <span className="text-sm font-medium">Commune</span>
+        <Input value={commune} onChange={(e) => setCommune(e.target.value)} maxLength={120} />
+      </label>
+
+      <label className="block space-y-1.5">
+        <span className="text-sm font-medium">Adresse</span>
+        <Input value={addressLine} onChange={(e) => setAddressLine(e.target.value)} maxLength={300} />
+      </label>
+
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">Mode de livraison préféré</legend>
+        <div className="flex gap-4 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="radio" name="deliveryType" checked={deliveryType === 'home'} onChange={() => setDeliveryType('home')} />
+            Domicile
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="deliveryType" checked={deliveryType === 'desk'} onChange={() => setDeliveryType('desk')} />
+            Point relais
+          </label>
+        </div>
+      </fieldset>
+
+      <Button type="button" onClick={save} disabled={pending || !valid}>{pending ? 'Enregistrement…' : 'Enregistrer'}</Button>
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: components/admin/account-requests-queue.tsx
+================================================
+'use client';
+
+import { useTransition } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { formatDateTime } from '@/lib/admin/format';
+import { resolveAccountRequestAction } from '@/lib/actions/admin-users';
+import type { PendingAccountRequest } from '@/lib/admin/users';
+
+export function AccountRequestsQueue({ requests }: { requests: PendingAccountRequest[] }) {
+  const [pending, startTransition] = useTransition();
+
+  const resolve = (id: string, status: 'done' | 'rejected') => {
+    startTransition(async () => {
+      const result = await resolveAccountRequestAction({ requestId: id, status });
+      if (!result.ok) toast.error('Échec de la mise à jour.');
+      else toast.success(status === 'done' ? 'Demande marquée traitée.' : 'Demande rejetée.');
+    });
+  };
+
+  if (requests.length === 0) {
+    return <p className="text-sm text-muted-foreground">Aucune demande de suppression ou d’export en attente.</p>;
+  }
+
+  return (
+    <ul className="divide-y divide-border">
+      {requests.map((r) => (
+        <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div>
+            <p className="text-sm font-medium">{r.type === 'deletion' ? 'Suppression de compte' : 'Export des données'} — {r.profileName}</p>
+            <p className="text-xs text-muted-foreground">{r.profileEmail} · {formatDateTime(r.createdAt)}</p>
+            {r.note ? <p className="mt-1 text-xs text-muted-foreground">« {r.note} »</p> : null}
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => resolve(r.id, 'rejected')}>Rejeter</Button>
+            <Button type="button" size="sm" disabled={pending} onClick={() => resolve(r.id, 'done')}>Marquer traité</Button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+
+
+================================================
 FILE: components/admin/admin-nav.tsx
 ================================================
 'use client';
@@ -3927,6 +4637,8 @@ const ITEMS: readonly NavItem[] = [
   { href: '/admin/orders', label: 'Commandes' },
   { href: '/admin/payments', label: 'Paiements BaridiMob' },
   { href: '/admin/products', label: 'Produits' },
+  { href: '/admin/shipping', label: 'Livraison' },
+  { href: '/admin/users', label: 'Utilisateurs' },
 ];
 
 export function AdminNav() {
@@ -3944,9 +4656,7 @@ export function AdminNav() {
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   '-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium transition-colors',
-                  active
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                  active ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground',
                 )}
               >
                 {item.label}
@@ -3962,25 +4672,122 @@ export function AdminNav() {
 
 
 ================================================
+FILE: components/admin/admin-orders-table.tsx
+================================================
+'use client';
+
+import { useMemo } from 'react';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { type ColumnDef } from '@tanstack/react-table';
+import { Link } from '@/i18n/routing';
+import { AdminDataTable } from '@/components/admin/data-table';
+import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
+import { formatDateTime, formatPhone } from '@/lib/admin/format';
+import { formatPrice } from '@/lib/format';
+import { PAYMENT_METHOD_LABELS_FR } from '@/lib/orders/transitions';
+import type { AdminOrderListRow } from '@/lib/admin/types';
+
+type Props = { rows: AdminOrderListRow[]; page: number; pageCount: number };
+
+function PaymentCell({ row }: { row: AdminOrderListRow }) {
+  if (row.paymentMethod === null || row.paymentStatus === null) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  return (
+    <div className="space-y-1">
+      <p className="text-xs text-muted-foreground">{PAYMENT_METHOD_LABELS_FR[row.paymentMethod]}</p>
+      <PaymentStatusBadge status={row.paymentStatus} />
+    </div>
+  );
+}
+
+export function AdminOrdersTable({ rows, page, pageCount }: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const goToPage = (next: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('page', String(next));
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
+  const columns = useMemo<ColumnDef<AdminOrderListRow>[]>(
+    () => [
+      { id: 'publicId', header: 'Commande', accessorKey: 'publicId', cell: ({ getValue }) => <span className="font-mono text-xs">{getValue() as string}</span> },
+      { id: 'createdAt', header: 'Date', accessorKey: 'createdAt', cell: ({ getValue }) => <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(getValue() as string)}</span> },
+      {
+        id: 'customer',
+        header: 'Client',
+        accessorKey: 'customerName',
+        cell: ({ row }) => (
+          <>
+            <p className="font-medium">{row.original.customerName}</p>
+            <p className="text-xs text-muted-foreground">{formatPhone(row.original.phone)}</p>
+          </>
+        ),
+      },
+      { id: 'wilaya', header: 'Wilaya', accessorKey: 'wilayaName' },
+      { id: 'payment', header: 'Paiement', enableSorting: false, cell: ({ row }) => <PaymentCell row={row.original} /> },
+      { id: 'total', header: 'Total', accessorKey: 'total', cell: ({ getValue }) => <span className="whitespace-nowrap font-medium tabular-nums">{formatPrice(getValue() as number)}</span> },
+      { id: 'status', header: 'Statut', accessorKey: 'status', cell: ({ getValue }) => <OrderStatusBadge status={getValue() as AdminOrderListRow['status']} /> },
+      {
+        id: 'view',
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        cell: ({ row }) => (
+          <Link href={`/admin/orders/${row.original.publicId}`} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+            Voir
+          </Link>
+        ),
+      },
+    ],
+    [],
+  );
+
+  return (
+    <div className="hidden md:block">
+      <AdminDataTable
+        columns={columns}
+        data={rows}
+        page={page}
+        pageCount={pageCount}
+        onPageChange={goToPage}
+        getRowId={(row) => row.id}
+        emptyMessage="Aucune commande ne correspond à ces critères."
+      />
+    </div>
+  );
+}
+
+
+
+================================================
 FILE: components/admin/admin-products-table.tsx
 ================================================
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
+import { type ColumnDef } from '@tanstack/react-table';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { formatPrice } from '@/lib/format';
 import type { AdminProductRow, CategoryOption } from '@/lib/products/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AdminDataTable } from '@/components/admin/data-table';
 import { ProductFormDialog } from '@/components/admin/product-form-dialog';
 import { deleteProductAction } from '@/lib/actions/admin-products';
 
-type Props = { products: AdminProductRow[]; categories: CategoryOption[]; };
+type Props = { products: AdminProductRow[]; categories: CategoryOption[]; page: number; pageCount: number };
 
-export function AdminProductsTable({ products, categories }: Props) {
+export function AdminProductsTable({ products, categories, page, pageCount }: Props) {
   const t = useTranslations('Admin');
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [deleteTarget, setDeleteTarget] = useState<AdminProductRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -4002,6 +4809,45 @@ export function AdminProductsTable({ products, categories }: Props) {
     }
   };
 
+  const goToPage = (next: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('page', String(next));
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
+  const columns = useMemo<ColumnDef<AdminProductRow>[]>(
+    () => [
+      { id: 'name', header: t('nameFr'), accessorKey: 'name_fr' },
+      { id: 'slug', header: t('slug'), accessorKey: 'slug', cell: ({ getValue }) => <span className="text-muted-foreground">{getValue() as string}</span> },
+      {
+        id: 'price',
+        header: t('price'),
+        accessorFn: (row) => row.sale_price ?? row.price,
+        cell: ({ row }) => formatPrice(row.original.sale_price ?? row.original.price),
+      },
+      {
+        id: 'actions',
+        header: t('actions'),
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="flex gap-2">
+            <ProductFormDialog categories={categories} product={row.original}>
+              <Button variant="outline" size="sm">
+                <Pencil className="me-1 h-3.5 w-3.5" />
+                {t('editProduct')}
+              </Button>
+            </ProductFormDialog>
+            <Button variant="outline" size="sm" onClick={() => setDeleteTarget(row.original)}>
+              <Trash2 className="me-1 h-3.5 w-3.5" />
+              {t('deleteProduct')}
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [categories, t],
+  );
+
   return (
     <>
       <div className="mb-4 flex justify-end">
@@ -4013,45 +4859,15 @@ export function AdminProductsTable({ products, categories }: Props) {
         </ProductFormDialog>
       </div>
 
-      {products.length === 0 ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">{t('noProducts')}</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[800px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
-                <th className="p-3">{t('nameFr')}</th>
-                <th className="p-3">{t('slug')}</th>
-                <th className="p-3">{t('price')}</th>
-                <th className="p-3">{t('actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((p) => (
-                <tr key={p.id} className="border-b border-border last:border-0">
-                  <td className="p-3 font-medium">{p.name_fr}</td>
-                  <td className="p-3 text-muted-foreground">{p.slug}</td>
-                  <td className="p-3">{formatPrice(p.sale_price ?? p.price)}</td>
-                  <td className="p-3">
-                    <div className="flex gap-2">
-                      <ProductFormDialog categories={categories} product={p}>
-                        <Button variant="outline" size="sm">
-                          <Pencil className="me-1 h-3.5 w-3.5" />
-                          {t('editProduct')}
-                        </Button>
-                      </ProductFormDialog>
-                      <Button variant="outline" size="sm" onClick={() => setDeleteTarget(p)}>
-                        <Trash2 className="me-1 h-3.5 w-3.5" />
-                        {t('deleteProduct')}
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <AdminDataTable
+        columns={columns}
+        data={products}
+        page={page}
+        pageCount={pageCount}
+        onPageChange={goToPage}
+        getRowId={(row) => row.id}
+        emptyMessage={t('noProducts')}
+      />
 
       <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent>
@@ -4066,6 +4882,141 @@ export function AdminProductsTable({ products, categories }: Props) {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+
+
+================================================
+FILE: components/admin/data-table.tsx
+================================================
+'use client';
+
+import { useState } from 'react';
+import {
+  type ColumnDef,
+  type SortingState,
+  flexRender,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from '@tanstack/react-table';
+import { ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+
+type Props<T> = {
+  columns: ColumnDef<T>[];
+  data: T[];
+  page: number;
+  pageCount: number;
+  onPageChange: (page: number) => void;
+  getRowId?: (originalRow: T, index: number) => string;
+  emptyMessage?: string;
+};
+
+export function AdminDataTable<T>({
+  columns,
+  data,
+  page,
+  pageCount,
+  onPageChange,
+  getRowId,
+  emptyMessage = 'Aucun résultat.',
+}: Props<T>) {
+  const [sorting, setSorting] = useState<SortingState>([]);
+
+  const table = useReactTable({
+    data,
+    columns,
+    state: { sorting },
+    onSortingChange: setSorting,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getRowId,
+  });
+
+  return (
+    <div className="space-y-3">
+      <div className="overflow-x-auto rounded-md border border-border bg-card shadow-sm">
+        <table className="w-full min-w-[720px] text-left text-sm" suppressHydrationWarning>
+          <thead>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <tr key={headerGroup.id} className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
+                {headerGroup.headers.map((header) => {
+                  const sortable = header.column.getCanSort();
+                  return (
+                    <th key={header.id} scope="col" className="p-3">
+                      {header.isPlaceholder ? null : sortable ? (
+                        <button
+                          type="button"
+                          onClick={header.column.getToggleSortingHandler()}
+                          className="inline-flex items-center gap-1 hover:text-foreground"
+                        >
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          <ArrowUpDown className="h-3 w-3" />
+                        </button>
+                      ) : (
+                        flexRender(header.column.columnDef.header, header.getContext())
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {table.getRowModel().rows.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length} className="p-10 text-center text-sm text-muted-foreground">
+                  {emptyMessage}
+                </td>
+              </tr>
+            ) : (
+              table.getRowModel().rows.map((row) => (
+                <tr key={row.id} className="border-b border-border last:border-0 hover:bg-secondary/40">
+                  {row.getVisibleCells().map((cell) => (
+                    <td key={cell.id} className="p-3 align-middle" suppressHydrationWarning>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  ))}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {pageCount > 1 ? (
+        <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn('min-h-11', page <= 1 && 'invisible')}
+            onClick={() => onPageChange(page - 1)}
+            disabled={page <= 1}
+          >
+            <ChevronLeft className="me-1 h-4 w-4" />
+            Précédent
+          </Button>
+          <span className="text-sm text-muted-foreground">
+            Page {page} / {pageCount}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn('min-h-11', page >= pageCount && 'invisible')}
+            onClick={() => onPageChange(page + 1)}
+            disabled={page >= pageCount}
+          >
+            Suivant
+            <ChevronRight className="ms-1 h-4 w-4" />
+          </Button>
+        </nav>
+      ) : null}
+    </div>
   );
 }
 
@@ -4847,6 +5798,134 @@ export function ProofViewer({ proof }: { proof: ProofLink | null }) {
 
 
 ================================================
+FILE: components/admin/shipping-rates-table.tsx
+================================================
+'use client';
+
+import { useMemo, useState, useTransition } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { bulkUpdateShippingRatesAction, setWilayaActiveAction } from '@/lib/actions/admin-shipping';
+import type { AdminShippingRow } from '@/lib/admin/shipping';
+
+type Draft = { homeFee: string; deskFee: string };
+
+export function ShippingRatesTable({ rows }: { rows: AdminShippingRow[] }) {
+  const [drafts, setDrafts] = useState<Record<number, Draft>>(() =>
+    Object.fromEntries(rows.map((r) => [r.wilayaCode, { homeFee: String(r.homeFee ?? ''), deskFee: String(r.deskFee ?? '') }])),
+  );
+  const [pending, startTransition] = useTransition();
+  const [togglingCode, setTogglingCode] = useState<number | null>(null);
+
+  const dirtyCodes = useMemo(
+    () =>
+      rows
+        .filter((r) => {
+          const d = drafts[r.wilayaCode];
+          return d && (d.homeFee !== String(r.homeFee ?? '') || d.deskFee !== String(r.deskFee ?? ''));
+        })
+        .map((r) => r.wilayaCode),
+    [rows, drafts],
+  );
+
+  const setDraft = (code: number, field: keyof Draft, value: string) => {
+    setDrafts((prev) => ({ ...prev, [code]: { ...prev[code], [field]: value } }));
+  };
+
+  const saveAll = () => {
+    const payload = dirtyCodes
+      .map((code) => {
+        const d = drafts[code];
+        const homeFee = Number(d.homeFee);
+        const deskFee = Number(d.deskFee);
+        if (!Number.isFinite(homeFee) || !Number.isFinite(deskFee) || homeFee <= 0 || deskFee <= 0) return null;
+        return { wilayaCode: code, homeFee, deskFee };
+      })
+      .filter((r): r is { wilayaCode: number; homeFee: number; deskFee: number } => r !== null);
+
+    if (payload.length === 0) {
+      toast.error('Aucune modification valide à enregistrer.');
+      return;
+    }
+
+    startTransition(async () => {
+      const result = await bulkUpdateShippingRatesAction({ rows: payload });
+      if (result.ok) {
+        toast.success(`${payload.length} wilaya${payload.length > 1 ? 's' : ''} mise${payload.length > 1 ? 's' : ''} à jour.`);
+      } else {
+        toast.error('Échec de l’enregistrement.');
+      }
+    });
+  };
+
+  const toggleActive = (code: number, nextActive: boolean) => {
+    setTogglingCode(code);
+    startTransition(async () => {
+      const result = await setWilayaActiveAction({ wilayaCode: code, isActive: nextActive });
+      if (!result.ok) toast.error('Échec de la mise à jour.');
+      setTogglingCode(null);
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-muted-foreground">
+          {dirtyCodes.length > 0 ? `${dirtyCodes.length} ligne${dirtyCodes.length > 1 ? 's' : ''} modifiée${dirtyCodes.length > 1 ? 's' : ''}` : 'Aucune modification'}
+        </p>
+        <Button type="button" onClick={saveAll} disabled={pending || dirtyCodes.length === 0}>
+          {pending ? 'Enregistrement…' : 'Enregistrer les modifications'}
+        </Button>
+      </div>
+
+      <div className="max-h-[70vh] overflow-y-auto overflow-x-auto rounded-md border border-border bg-card shadow-sm">
+        <table className="w-full min-w-[640px] text-left text-sm">
+          <thead className="sticky top-0 bg-card">
+            <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
+              <th className="p-3">Wilaya</th>
+              <th className="p-3">Domicile (DA)</th>
+              <th className="p-3">Point relais (DA)</th>
+              <th className="p-3">Active</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const draft = drafts[r.wilayaCode];
+              const rowDirty = dirtyCodes.includes(r.wilayaCode);
+              return (
+                <tr key={r.wilayaCode} className={rowDirty ? 'bg-amber-50 dark:bg-amber-950/30' : undefined}>
+                  <td className="whitespace-nowrap p-2 font-medium">{r.wilayaCode} — {r.nameFr}</td>
+                  <td className="p-2">
+                    <Input type="number" min={1} className="h-9 w-28" value={draft?.homeFee ?? ''} onChange={(e) => setDraft(r.wilayaCode, 'homeFee', e.target.value)} />
+                  </td>
+                  <td className="p-2">
+                    <Input type="number" min={1} className="h-9 w-28" value={draft?.deskFee ?? ''} onChange={(e) => setDraft(r.wilayaCode, 'deskFee', e.target.value)} />
+                  </td>
+                  <td className="p-2">
+                    <Button
+                      type="button"
+                      variant={r.isActive ? 'outline' : 'default'}
+                      size="sm"
+                      disabled={pending && togglingCode === r.wilayaCode}
+                      onClick={() => toggleActive(r.wilayaCode, !r.isActive)}
+                    >
+                      {r.isActive ? 'Désactiver' : 'Activer'}
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
+
+================================================
 FILE: components/admin/status-badge.tsx
 ================================================
 import { cn } from '@/lib/utils';
@@ -4882,6 +5961,113 @@ export function OrderStatusBadge({ status, className }: { status: OrderStatus; c
 
 export function PaymentStatusBadge({ status, className }: { status: PaymentStatus; className?: string }) {
   return <span className={cn(BASE, PAYMENT_TONES[status], className)}>{PAYMENT_STATUS_LABELS_FR[status]}</span>;
+}
+
+
+
+================================================
+FILE: components/admin/users-table.tsx
+================================================
+'use client';
+
+import { useMemo, useState, useTransition } from 'react';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { toast } from 'sonner';
+import { type ColumnDef } from '@tanstack/react-table';
+import { AdminDataTable } from '@/components/admin/data-table';
+import { Button } from '@/components/ui/button';
+import { formatDate } from '@/lib/admin/format';
+import { setUserRoleAction } from '@/lib/actions/admin-users';
+import type { AdminUserRow } from '@/lib/admin/users';
+
+const ROLE_ERRORS: Record<string, string> = {
+  cannot_change_own_role: 'Vous ne pouvez pas changer votre propre rôle.',
+  last_admin: 'Impossible de retirer le dernier administrateur.',
+  user_not_found: 'Utilisateur introuvable.',
+  unauthorized: 'Action réservée aux administrateurs.',
+};
+
+export function AdminUsersTable({ rows, page, pageCount, currentAdminId }: { rows: AdminUserRow[]; page: number; pageCount: number; currentAdminId: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [pending, startTransition] = useTransition();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const goToPage = (next: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('page', String(next));
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
+  const toggleRole = (user: AdminUserRow) => {
+    const nextRole = user.role === 'admin' ? 'customer' : 'admin';
+    setBusyId(user.id);
+    startTransition(async () => {
+      const result = await setUserRoleAction({ userId: user.id, role: nextRole });
+      if (!result.ok) toast.error(ROLE_ERRORS[result.error] ?? 'Une erreur est survenue.');
+      else toast.success(`${user.fullName || user.email} est maintenant ${nextRole === 'admin' ? 'administrateur' : 'client'}.`);
+      setBusyId(null);
+    });
+  };
+
+  const columns = useMemo<ColumnDef<AdminUserRow>[]>(
+    () => [
+      {
+        id: 'user',
+        header: 'Utilisateur',
+        accessorFn: (r) => r.fullName || r.email || r.id,
+        cell: ({ row }) => (
+          <>
+            <p className="font-medium">{row.original.fullName || '—'}</p>
+            <p className="text-xs text-muted-foreground">{row.original.email}</p>
+          </>
+        ),
+      },
+      {
+        id: 'phone',
+        header: 'Téléphone',
+        accessorKey: 'phone',
+        cell: ({ row }) =>
+          row.original.phone ? (
+            <span>
+              {row.original.phone} {row.original.phoneVerified ? <span className="text-emerald-600">✓</span> : <span className="text-muted-foreground">(non vérifié)</span>}
+            </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+      },
+      { id: 'orders', header: 'Commandes', accessorKey: 'ordersCount' },
+      {
+        id: 'role',
+        header: 'Rôle',
+        accessorKey: 'role',
+        cell: ({ getValue }) => (
+          <span className={getValue() === 'admin' ? 'font-medium text-primary' : ''}>{getValue() === 'admin' ? 'Administrateur' : 'Client'}</span>
+        ),
+      },
+      { id: 'createdAt', header: 'Inscrit le', accessorKey: 'createdAt', cell: ({ getValue }) => formatDate(getValue() as string) },
+      {
+        id: 'actions',
+        header: 'Actions',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const user = row.original;
+          if (user.id === currentAdminId) return <span className="text-xs text-muted-foreground">Vous</span>;
+          return (
+            <Button type="button" variant="outline" size="sm" disabled={pending && busyId === user.id} onClick={() => toggleRole(user)}>
+              {user.role === 'admin' ? 'Rétrograder' : 'Promouvoir admin'}
+            </Button>
+          );
+        },
+      },
+    ],
+    [currentAdminId, pending, busyId],
+  );
+
+  return (
+    <AdminDataTable columns={columns} data={rows} page={page} pageCount={pageCount} onPageChange={goToPage} getRowId={(row) => row.id} emptyMessage="Aucun utilisateur." />
+  );
 }
 
 
@@ -6516,6 +7702,169 @@ export async function deleteProductAction(productId: string): Promise<ProductFor
 
 
 ================================================
+FILE: lib/actions/admin-shipping.ts
+================================================
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { requireAdmin } from '@/lib/auth/admin';
+import { UnauthorizedError } from '@/lib/auth/require-user';
+import type { CurrentUser } from '@/lib/auth/session';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+
+export type ShippingActionResult = { ok: true } | { ok: false; error: string };
+
+async function authorize(): Promise<{ ok: true; admin: CurrentUser } | { ok: false }> {
+  try {
+    return { ok: true, admin: await requireAdmin() };
+  } catch (err) {
+    if (err instanceof UnauthorizedError) return { ok: false };
+    throw err;
+  }
+}
+
+function mapShippingError(message: string): string {
+  if (message.includes('forbidden')) return 'unauthorized';
+  if (message.includes('unknown_wilaya')) return 'unknown_wilaya';
+  if (message.includes('invalid_fee') || message.includes('invalid_row') || message.includes('invalid_input')) return 'invalid_input';
+  if (message.includes('too_many_rows') || message.includes('empty_input')) return 'invalid_input';
+  console.error('[admin/shipping] rpc failed:', message);
+  return 'server_error';
+}
+
+const rateRowSchema = z.object({
+  wilayaCode: z.number().int().min(1).max(99),
+  homeFee: z.number().int().positive().max(50_000),
+  deskFee: z.number().int().positive().max(50_000),
+});
+const bulkInputSchema = z.object({ rows: z.array(rateRowSchema).min(1).max(69) });
+
+export async function bulkUpdateShippingRatesAction(input: unknown): Promise<ShippingActionResult> {
+  const auth = await authorize();
+  if (!auth.ok) return { ok: false, error: 'unauthorized' };
+
+  const parsed = bulkInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: 'invalid_input' };
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { error } = await supabase.rpc('admin_bulk_upsert_shipping_rates', {
+    p_actor: auth.admin.id,
+    p_rows: parsed.data.rows.map((r) => ({ wilaya_code: r.wilayaCode, home_fee: r.homeFee, desk_fee: r.deskFee })),
+  });
+  if (error) return { ok: false, error: mapShippingError(error.message) };
+
+  revalidatePath('/', 'layout');
+  revalidatePath('/admin/shipping');
+  return { ok: true };
+}
+
+const toggleSchema = z.object({ wilayaCode: z.number().int().min(1).max(99), isActive: z.boolean() });
+
+export async function setWilayaActiveAction(input: unknown): Promise<ShippingActionResult> {
+  const auth = await authorize();
+  if (!auth.ok) return { ok: false, error: 'unauthorized' };
+
+  const parsed = toggleSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: 'invalid_input' };
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { error } = await supabase.rpc('admin_set_wilaya_active', {
+    p_actor: auth.admin.id,
+    p_wilaya_code: parsed.data.wilayaCode,
+    p_is_active: parsed.data.isActive,
+  });
+  if (error) return { ok: false, error: mapShippingError(error.message) };
+
+  revalidatePath('/', 'layout');
+  revalidatePath('/admin/shipping');
+  return { ok: true };
+}
+
+
+
+================================================
+FILE: lib/actions/admin-users.ts
+================================================
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { requireAdmin } from '@/lib/auth/admin';
+import { UnauthorizedError } from '@/lib/auth/require-user';
+import type { CurrentUser } from '@/lib/auth/session';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+
+export type UserActionResult = { ok: true } | { ok: false; error: string };
+
+async function authorize(): Promise<{ ok: true; admin: CurrentUser } | { ok: false }> {
+  try {
+    return { ok: true, admin: await requireAdmin() };
+  } catch (err) {
+    if (err instanceof UnauthorizedError) return { ok: false };
+    throw err;
+  }
+}
+
+function mapUserError(message: string): string {
+  if (message.includes('forbidden')) return 'unauthorized';
+  if (message.includes('cannot_change_own_role')) return 'cannot_change_own_role';
+  if (message.includes('last_admin')) return 'last_admin';
+  if (message.includes('user_not_found')) return 'user_not_found';
+  if (message.includes('invalid_role') || message.includes('invalid_input')) return 'invalid_input';
+  console.error('[admin/users] rpc failed:', message);
+  return 'server_error';
+}
+
+const setRoleSchema = z.object({ userId: z.string().uuid(), role: z.enum(['customer', 'admin']) });
+
+export async function setUserRoleAction(input: unknown): Promise<UserActionResult> {
+  const auth = await authorize();
+  if (!auth.ok) return { ok: false, error: 'unauthorized' };
+
+  const parsed = setRoleSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: 'invalid_input' };
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { error } = await supabase.rpc('admin_set_user_role', {
+    p_actor: auth.admin.id, p_target: parsed.data.userId, p_role: parsed.data.role,
+  });
+  if (error) return { ok: false, error: mapUserError(error.message) };
+
+  revalidatePath('/admin/users');
+  return { ok: true };
+}
+
+const resolveRequestSchema = z.object({
+  requestId: z.string().uuid(),
+  status: z.enum(['done', 'rejected']),
+  note: z.string().trim().max(500).optional(),
+});
+
+export async function resolveAccountRequestAction(input: unknown): Promise<UserActionResult> {
+  const auth = await authorize();
+  if (!auth.ok) return { ok: false, error: 'unauthorized' };
+
+  const parsed = resolveRequestSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: 'invalid_input' };
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { error } = await supabase.rpc('admin_resolve_account_request', {
+    p_actor: auth.admin.id, p_request_id: parsed.data.requestId, p_status: parsed.data.status, p_note: parsed.data.note ?? null,
+  });
+  if (error) {
+    if (error.message.includes('already_resolved')) return { ok: false, error: 'already_resolved' };
+    if (error.message.includes('request_not_found')) return { ok: false, error: 'request_not_found' };
+    return { ok: false, error: mapUserError(error.message) };
+  }
+
+  revalidatePath('/admin/users');
+  return { ok: true };
+}
+
+
+
+================================================
 FILE: lib/actions/auth.ts
 ================================================
 'use server';
@@ -6783,6 +8132,7 @@ import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { checkoutSchema } from "@/lib/validation/checkout";
 import { checkAndConsumeRateLimit } from "@/lib/auth/rate-limit";
 import { MissingSecretError, requireSecret } from "@/lib/auth/secrets";
+import { getCurrentUser } from "@/lib/auth/session";
 import { signConfirmationToken, verifyConfirmationToken as verifyToken, type VerifiedConfirmation } from "@/lib/orders/confirmation-token";
 
 function ipFromHeaders(h: Headers): string {
@@ -6804,8 +8154,9 @@ export async function createOrderAction(_prev: CheckoutState, formData: FormData
   if (!rlIp.ok) return { ok: false, error: "Trop de tentatives. Réessayez." };
   const rlPhone = await checkAndConsumeRateLimit("register" as unknown as "register", `checkout_phone:${phone}`);
   if (!rlPhone.ok) return { ok: false, error: "Trop de commandes pour ce numéro." };
+  const currentUser = await getCurrentUser();
   const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.rpc("create_order_atomic", { p_customer_name: parsed.data.customerName, p_phone: phone, p_wilaya_code: parsed.data.wilayaCode, p_commune: parsed.data.commune, p_address: parsed.data.address, p_delivery_type: parsed.data.deliveryType, p_note: parsed.data.note || null, p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never, p_payment_method: parsed.data.paymentMethod, p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(), p_honeypot: parsed.data.honeypot || null } as never);
+  const { data, error } = await supabase.rpc("create_order_atomic", { p_customer_name: parsed.data.customerName, p_phone: phone, p_wilaya_code: parsed.data.wilayaCode, p_commune: parsed.data.commune, p_address: parsed.data.address, p_delivery_type: parsed.data.deliveryType, p_note: parsed.data.note || null, p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never, p_payment_method: parsed.data.paymentMethod, p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(), p_honeypot: parsed.data.honeypot || null, p_customer_id: currentUser?.id ?? null } as never);
   if (error) { const msg = error.message; if (msg.includes("insufficient_stock")) return { ok: false, error: "Stock insuffisant pour un article." }; if (msg.includes("unknown_wilaya") || msg.includes("inactive_wilaya")) return { ok: false, error: "Wilaya invalide." }; if (msg.includes("honeypot")) return { ok: false, error: "Requête rejetée." }; console.error("[checkout] rpc error", msg); return { ok: false, error: "Erreur lors de la création de la commande." }; }
   const row = data as { public_id: string; total: number; duplicate: boolean };
   const token = signConfirmationToken(row.public_id, phone);
@@ -6829,6 +8180,156 @@ export async function verifyConfirmationToken(token: string): Promise<VerifyConf
   const row = data as unknown as ConfirmationRow | null;
   if (!row || row.phone !== claims.phone) return { ok: false };
   return { ok: true, publicId: row.public_id, order: { publicId: row.public_id, name: row.customer_name, phone: row.phone, wilaya: row.wilaya_name_fr, commune: row.commune, address: row.address, items: (row.order_items ?? []).map((i) => ({ name: i.product_name_fr, size: i.size, color: i.color_name_fr, quantity: i.quantity })), subtotal: row.subtotal, shipping: row.shipping, total: row.total, paymentMethod: toPaymentMethod(row.payments?.[0]?.method) } };
+}
+
+
+
+================================================
+FILE: lib/actions/customer-account.ts
+================================================
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { requireUser } from '@/lib/auth/require-user';
+import { createSupabaseServerClient, createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import { checkAndConsumeRateLimit } from '@/lib/auth/rate-limit';
+import { generateOtpCode, hashOtpCode, OTP_TTL_SECONDS } from '@/lib/auth/otp';
+import { sendOtpSms } from '@/lib/otp/sender';
+
+export type AccountActionResult<T = null> = { ok: true; data: T } | { ok: false; error: string };
+
+function failure(error: string): { ok: false; error: string } {
+  return { ok: false, error };
+}
+
+function normalizePhone(raw: string): string {
+  return raw.trim().replace(/[\s-]/g, '').replace(/^\+213/, '0');
+}
+
+const PHONE_RE = /^0[5-7][0-9]{8}$/;
+
+const addressSchema = z.object({
+  fullName: z.string().trim().min(1).max(120),
+  wilayaCode: z.coerce.number().int().min(1).max(99),
+  commune: z.string().trim().min(1).max(120),
+  addressLine: z.string().trim().min(1).max(300),
+  deliveryType: z.enum(['home', 'desk']),
+});
+
+export async function updateProfileAddressAction(input: unknown): Promise<AccountActionResult> {
+  const user = await requireUser();
+  const parsed = addressSchema.safeParse(input);
+  if (!parsed.success) return failure('invalid_input');
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      full_name: parsed.data.fullName,
+      address_wilaya_code: parsed.data.wilayaCode,
+      address_commune: parsed.data.commune,
+      address_line: parsed.data.addressLine,
+      address_delivery_type: parsed.data.deliveryType,
+    })
+    .eq('id', user.id);
+  if (error) {
+    console.error('[account/profile] update failed:', error.message);
+    return failure('update_failed');
+  }
+
+  revalidatePath('/account');
+  return { ok: true, data: null };
+}
+
+const requestOtpSchema = z.object({ phone: z.string().trim().min(8).max(20) });
+export type RequestOtpResult = { devCode?: string };
+
+export async function requestPhoneOtpAction(input: unknown): Promise<AccountActionResult<RequestOtpResult>> {
+  const user = await requireUser();
+  const parsed = requestOtpSchema.safeParse(input);
+  if (!parsed.success) return failure('invalid_input');
+
+  const phone = normalizePhone(parsed.data.phone);
+  if (!PHONE_RE.test(phone)) return failure('invalid_phone');
+
+  const rlUser = await checkAndConsumeRateLimit('otp_request', `otp_req_user:${user.id}`);
+  if (!rlUser.ok) return failure('rate_limited');
+  const rlPhone = await checkAndConsumeRateLimit('otp_request', `otp_req_phone:${phone}`);
+  if (!rlPhone.ok) return failure('rate_limited');
+
+  const code = generateOtpCode();
+  const codeHash = hashOtpCode(code, user.id, phone);
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { error } = await supabase.rpc('request_phone_otp', {
+    p_profile_id: user.id, p_phone: phone, p_code_hash: codeHash, p_ttl_seconds: OTP_TTL_SECONDS,
+  });
+  if (error) {
+    if (error.message.includes('phone_already_claimed')) return failure('phone_already_claimed');
+    console.error('[account/otp] request rpc failed:', error.message);
+    return failure('otp_request_failed');
+  }
+
+  const sent = await sendOtpSms(phone, code);
+  if (!sent.ok) return failure('sms_gateway_not_configured');
+
+  const devCode = process.env.NODE_ENV !== 'production' ? code : undefined;
+  return { ok: true, data: { devCode } };
+}
+
+const verifyOtpSchema = z.object({ phone: z.string().trim().min(8).max(20), code: z.string().trim().regex(/^\d{6}$/) });
+export type VerifyOtpResult = { claimedCount: number; claimedPublicIds: string[] };
+
+export async function verifyPhoneOtpAction(input: unknown): Promise<AccountActionResult<VerifyOtpResult>> {
+  const user = await requireUser();
+  const parsed = verifyOtpSchema.safeParse(input);
+  if (!parsed.success) return failure('invalid_input');
+
+  const phone = normalizePhone(parsed.data.phone);
+  if (!PHONE_RE.test(phone)) return failure('invalid_phone');
+
+  const rl = await checkAndConsumeRateLimit('otp_verify', `otp_verify_user:${user.id}`);
+  if (!rl.ok) return failure('rate_limited');
+
+  const codeHash = hashOtpCode(parsed.data.code, user.id, phone);
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase.rpc('verify_phone_otp', { p_profile_id: user.id, p_phone: phone, p_code_hash: codeHash });
+
+  if (error) {
+    const msg = error.message;
+    if (msg.includes('no_pending_code') || msg.includes('code_expired')) return failure('code_expired');
+    if (msg.includes('too_many_attempts')) return failure('too_many_attempts');
+    if (msg.includes('invalid_code')) return failure('invalid_code');
+    if (error.code === '23505' || msg.includes('duplicate key')) return failure('phone_already_claimed');
+    console.error('[account/otp] verify rpc failed:', msg);
+    return failure('otp_verify_failed');
+  }
+
+  const row = data as { claimed_count?: number; claimed_public_ids?: string[] } | null;
+  revalidatePath('/account');
+  revalidatePath('/account/orders');
+  return { ok: true, data: { claimedCount: row?.claimed_count ?? 0, claimedPublicIds: row?.claimed_public_ids ?? [] } };
+}
+
+const requestTypeSchema = z.enum(['deletion', 'export']);
+
+export async function fileAccountRequestAction(type: unknown, note?: unknown): Promise<AccountActionResult> {
+  const user = await requireUser();
+  const parsedType = requestTypeSchema.safeParse(type);
+  if (!parsedType.success) return failure('invalid_input');
+  const parsedNote = typeof note === 'string' ? note.slice(0, 500) : null;
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { error } = await supabase.rpc('file_account_request', { p_profile_id: user.id, p_type: parsedType.data, p_note: parsedNote });
+  if (error) {
+    if (error.message.includes('already_pending')) return failure('already_pending');
+    console.error('[account/request] rpc failed:', error.message);
+    return failure('request_failed');
+  }
+
+  revalidatePath('/account');
+  return { ok: true, data: null };
 }
 
 
@@ -7629,6 +9130,53 @@ export async function listProofQueue(): Promise<ProofQueue> {
 
 
 ================================================
+FILE: lib/admin/shipping.ts
+================================================
+import 'server-only';
+import { requireAdmin } from '@/lib/auth/admin';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+
+export type AdminShippingRow = {
+  wilayaCode: number;
+  nameFr: string;
+  nameAr: string;
+  isActive: boolean;
+  homeFee: number | null;
+  deskFee: number | null;
+  updatedAt: string | null;
+};
+
+type DbRow = {
+  code: number;
+  name_fr: string;
+  name_ar: string;
+  is_active: boolean;
+  shipping_rates: { home_fee: number; desk_fee: number; updated_at: string } | null;
+};
+
+export async function listAdminShippingRates(): Promise<AdminShippingRow[]> {
+  await requireAdmin();
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase
+    .from('wilayas')
+    .select('code, name_fr, name_ar, is_active, shipping_rates(home_fee, desk_fee, updated_at)')
+    .order('code', { ascending: true });
+  if (error) throw error;
+
+  return (data as unknown as DbRow[]).map((w) => ({
+    wilayaCode: w.code,
+    nameFr: w.name_fr,
+    nameAr: w.name_ar,
+    isActive: w.is_active,
+    homeFee: w.shipping_rates?.home_fee ?? null,
+    deskFee: w.shipping_rates?.desk_fee ?? null,
+    updatedAt: w.shipping_rates?.updated_at ?? null,
+  }));
+}
+
+
+
+================================================
 FILE: lib/admin/slip.ts
 ================================================
 import type { DeliveryType } from '@/lib/types';
@@ -7891,6 +9439,86 @@ export type ProofQueue = {
 
 
 ================================================
+FILE: lib/admin/users.ts
+================================================
+import 'server-only';
+import { requireAdmin } from '@/lib/auth/admin';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import type { Role } from '@/lib/types';
+
+export const ADMIN_USERS_PAGE_SIZE = 25;
+
+export type AdminUserRow = {
+  id: string; email: string | null; fullName: string; role: Role;
+  phone: string | null; phoneVerified: boolean; ordersCount: number; createdAt: string;
+};
+export type AdminUserFilters = { q?: string; role?: Role; page: number };
+export type AdminUserPage = { rows: AdminUserRow[]; total: number; page: number; pageSize: number; pageCount: number };
+
+type DbRow = {
+  id: string; email: string | null; full_name: string; role: Role; phone: string | null;
+  phone_verified: boolean; created_at: string; orders_count: number;
+};
+
+export async function listAdminUsers(filters: AdminUserFilters): Promise<AdminUserPage> {
+  const admin = await requireAdmin();
+  const supabase = createSupabaseServiceRoleClient();
+  const offset = (filters.page - 1) * ADMIN_USERS_PAGE_SIZE;
+
+  const { data, error } = await supabase.rpc('admin_list_users', {
+    p_actor: admin.id,
+    p_q: filters.q ?? null,
+    p_role: filters.role ?? null,
+    p_limit: ADMIN_USERS_PAGE_SIZE,
+    p_offset: offset,
+  });
+  if (error) throw error;
+
+  const row = data as { rows: DbRow[]; total: number };
+  const rows: AdminUserRow[] = row.rows.map((r) => ({
+    id: r.id, email: r.email, fullName: r.full_name, role: r.role,
+    phone: r.phone, phoneVerified: r.phone_verified, ordersCount: r.orders_count, createdAt: r.created_at,
+  }));
+  const total = row.total;
+  return { rows, total, page: filters.page, pageSize: ADMIN_USERS_PAGE_SIZE, pageCount: Math.max(1, Math.ceil(total / ADMIN_USERS_PAGE_SIZE)) };
+}
+
+export type PendingAccountRequest = {
+  id: string; profileId: string; profileEmail: string | null; profileName: string;
+  type: 'deletion' | 'export'; note: string | null; createdAt: string;
+};
+
+export async function listPendingAccountRequests(): Promise<PendingAccountRequest[]> {
+  await requireAdmin();
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase
+    .from('account_requests')
+    .select('id, profile_id, type, note, created_at')
+    .eq('status', 'pending')
+    .order('created_at', { ascending: true })
+    .limit(100);
+  if (error) throw error;
+
+  const rows = data as { id: string; profile_id: string; type: 'deletion' | 'export'; note: string | null; created_at: string }[];
+  if (rows.length === 0) return [];
+
+  const ids = [...new Set(rows.map((r) => r.profile_id))];
+  const { data: profiles, error: profilesError } = await supabase.from('profiles').select('id, email, full_name').in('id', ids);
+  if (profilesError) throw profilesError;
+  const byId = new Map((profiles as { id: string; email: string | null; full_name: string }[]).map((p) => [p.id, p]));
+
+  return rows.map((r) => {
+    const profile = byId.get(r.profile_id);
+    return {
+      id: r.id, profileId: r.profile_id, profileEmail: profile?.email ?? null,
+      profileName: profile?.full_name || '—', type: r.type, note: r.note, createdAt: r.created_at,
+    };
+  });
+}
+
+
+
+================================================
 FILE: lib/auth/admin.ts
 ================================================
 import 'server-only';
@@ -7920,6 +9548,27 @@ export async function requireAdmin(): Promise<CurrentUser> {
   if (user.role !== 'admin') throw new UnauthorizedError('forbidden');
   return user;
 }
+
+
+================================================
+FILE: lib/auth/otp.ts
+================================================
+import 'server-only';
+import { randomInt, createHmac } from 'crypto';
+import { requireSecret } from '@/lib/auth/secrets';
+
+export const OTP_TTL_SECONDS = 10 * 60;
+export const OTP_LENGTH = 6;
+
+export function generateOtpCode(): string {
+  return String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
+}
+
+export function hashOtpCode(code: string, profileId: string, phone: string): string {
+  const secret = requireSecret('AUTOMATION_WEBHOOK_SECRET');
+  return createHmac('sha256', secret).update(`${profileId}.${phone}.${code}`).digest('hex');
+}
+
 
 
 ================================================
@@ -8001,12 +9650,14 @@ FILE: lib/auth/rate-limit.ts
 import 'server-only';
 import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
 
-export type RateLimitBucket = 'login' | 'register';
+export type RateLimitBucket = 'login' | 'register' | 'otp_request' | 'otp_verify';
 export type RateLimitResult = { ok: true; remaining: number } | { ok: false; retryAfterSeconds: number };
 
 const WINDOWS: Record<RateLimitBucket, { max: number; windowSec: number }> = {
   login: { max: 10, windowSec: 15 * 60 },
   register: { max: 5, windowSec: 60 * 60 },
+  otp_request: { max: 3, windowSec: 10 * 60 },
+  otp_verify: { max: 8, windowSec: 10 * 60 },
 };
 
 export async function checkAndConsumeRateLimit(bucket: RateLimitBucket, identifier: string): Promise<RateLimitResult> {
@@ -8035,7 +9686,8 @@ export async function checkAndConsumeRateLimit(bucket: RateLimitBucket, identifi
 FILE: lib/auth/require-user.ts
 ================================================
 import 'server-only';
-
+import { redirect } from 'next/navigation';
+import { getLocale } from 'next-intl/server';
 import { getCurrentUser, type CurrentUser } from '@/lib/auth/session';
 
 export class UnauthorizedError extends Error {
@@ -8045,15 +9697,19 @@ export class UnauthorizedError extends Error {
   }
 }
 
-/**
- * Require any authenticated user. Throws `UnauthorizedError('unauthenticated')`
- * for anon. Server actions must catch and map to `{ ok: false, errorCode }`.
- */
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) throw new UnauthorizedError('unauthenticated');
   return user;
 }
+
+export async function requireAccountPage(nextPath: string): Promise<CurrentUser> {
+  const user = await getCurrentUser();
+  if (user) return user;
+  const locale = await getLocale();
+  redirect(`/${locale}/login?next=${encodeURIComponent(nextPath)}`);
+}
+
 
 
 ================================================
@@ -8132,6 +9788,126 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
 
 ================================================
+FILE: lib/cache/redis.ts
+================================================
+import 'server-only';
+import Redis from 'ioredis';
+
+let client: Redis | null = null;
+export function getRedis(): Redis {
+  if (!client) client = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+  return client;
+}
+
+export async function getOrSetCache<T>(key: string, ttlSeconds: number, compute: () => Promise<T>): Promise<T> {
+  const redis = getRedis();
+  try {
+    const cached = await redis.get(key);
+    if (cached) return JSON.parse(cached) as T;
+  } catch (err) {
+    console.error('[cache] read failed, falling through to DB:', err);
+  }
+  const fresh = await compute();
+  try {
+    await redis.set(key, JSON.stringify(fresh), 'EX', ttlSeconds);
+  } catch (err) {
+    console.error('[cache] write failed (non-fatal):', err);
+  }
+  return fresh;
+}
+
+
+
+================================================
+FILE: lib/customer/orders.ts
+================================================
+import 'server-only';
+import { requireUser } from '@/lib/auth/require-user';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import type { DeliveryType, OrderStatus } from '@/lib/types';
+import type { PaymentMethod, PaymentStatus } from '@/lib/orders/transitions';
+
+export type CustomerOrderListRow = {
+  id: string; publicId: string; total: number; status: OrderStatus; createdAt: string;
+  itemCount: number; paymentMethod: PaymentMethod | null; paymentStatus: PaymentStatus | null;
+};
+
+const LIST_SELECT = 'id, public_id, total, status, created_at, order_items(quantity), payments(method, status, created_at)';
+
+type DbListRow = {
+  id: string; public_id: string; total: number; status: OrderStatus; created_at: string;
+  order_items: { quantity: number }[] | null;
+  payments: { method: PaymentMethod; status: PaymentStatus; created_at: string }[] | null;
+};
+
+function latestPayment<T extends { created_at: string }>(rows: T[] | null): T | null {
+  if (!rows || rows.length === 0) return null;
+  return rows.reduce((a, b) => (a.created_at >= b.created_at ? a : b));
+}
+
+export async function listCustomerOrders(): Promise<CustomerOrderListRow[]> {
+  const user = await requireUser();
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.from('orders').select(LIST_SELECT).eq('customer_id', user.id).order('created_at', { ascending: false }).limit(100);
+  if (error) throw error;
+
+  return (data as unknown as DbListRow[]).map((row) => {
+    const payment = latestPayment(row.payments);
+    return {
+      id: row.id, publicId: row.public_id, total: row.total, status: row.status, createdAt: row.created_at,
+      itemCount: (row.order_items ?? []).reduce((sum, i) => sum + i.quantity, 0),
+      paymentMethod: payment?.method ?? null, paymentStatus: payment?.status ?? null,
+    };
+  });
+}
+
+export type CustomerOrderDetail = {
+  id: string; publicId: string; customerName: string; phone: string; wilayaNameFr: string; commune: string;
+  address: string; deliveryType: DeliveryType; subtotal: number; shipping: number; total: number; status: OrderStatus;
+  carrier: string | null; trackingNumber: string | null; createdAt: string; shippedAt: string | null; deliveredAt: string | null;
+  items: { id: string; name: string; size: string; color: string; quantity: number; lineTotal: number }[];
+  payment: { method: PaymentMethod; status: PaymentStatus } | null;
+};
+
+const DETAIL_SELECT = [
+  'id, public_id, customer_name, phone, wilaya_name_fr, commune, address, delivery_type,',
+  'subtotal, shipping, total, status, carrier, tracking_number, created_at, shipped_at, delivered_at,',
+  'items:order_items(id, product_name_fr, size, color_name_fr, quantity, line_total),',
+  'payments(method, status, created_at)',
+].join(' ');
+
+type DbDetailRow = {
+  id: string; public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; commune: string;
+  address: string; delivery_type: DeliveryType; subtotal: number; shipping: number; total: number; status: OrderStatus;
+  carrier: string | null; tracking_number: string | null; created_at: string; shipped_at: string | null; delivered_at: string | null;
+  items: { id: string; product_name_fr: string; size: string; color_name_fr: string; quantity: number; line_total: number }[] | null;
+  payments: { method: PaymentMethod; status: PaymentStatus; created_at: string }[] | null;
+};
+
+export async function getCustomerOrder(publicId: string): Promise<CustomerOrderDetail | null> {
+  const user = await requireUser();
+  if (!/^RS-[A-Za-z0-9-]{3,40}$/.test(publicId)) return null;
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.from('orders').select(DETAIL_SELECT).eq('public_id', publicId).eq('customer_id', user.id).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+
+  const row = data as unknown as DbDetailRow;
+  const payment = latestPayment(row.payments);
+  return {
+    id: row.id, publicId: row.public_id, customerName: row.customer_name, phone: row.phone, wilayaNameFr: row.wilaya_name_fr,
+    commune: row.commune, address: row.address, deliveryType: row.delivery_type, subtotal: row.subtotal, shipping: row.shipping,
+    total: row.total, status: row.status, carrier: row.carrier, trackingNumber: row.tracking_number, createdAt: row.created_at,
+    shippedAt: row.shipped_at, deliveredAt: row.delivered_at,
+    items: (row.items ?? []).map((i) => ({ id: i.id, name: i.product_name_fr, size: i.size, color: i.color_name_fr, quantity: i.quantity, lineTotal: i.line_total })),
+    payment: payment ? { method: payment.method, status: payment.status } : null,
+  };
+}
+
+
+
+================================================
 FILE: lib/db/shipping.ts
 ================================================
 import 'server-only';
@@ -8157,6 +9933,23 @@ export async function getShippingFee(wilayaCode: number, deliveryType: DeliveryT
   }
   if (typeof data !== 'number' || !Number.isFinite(data) || data < 0) throw new UnknownWilayaError(wilayaCode, 'missing_rate');
   return data;
+}
+
+
+
+================================================
+FILE: lib/geo/wilayas.ts
+================================================
+import 'server-only';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+
+export type WilayaOption = { code: number; nameFr: string; nameAr: string };
+
+export async function listActiveWilayas(): Promise<WilayaOption[]> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.from('wilayas').select('code, name_fr, name_ar').eq('is_active', true).order('code', { ascending: true });
+  if (error) throw error;
+  return (data as { code: number; name_fr: string; name_ar: string }[]).map((w) => ({ code: w.code, nameFr: w.name_fr, nameAr: w.name_ar }));
 }
 
 
@@ -8402,6 +10195,24 @@ export const PAYMENT_STATUS_LABELS_FR: Readonly<Record<PaymentStatus, string>> =
   failed: 'Échoué / rejeté',
   refunded: 'Remboursé',
 };
+
+
+
+================================================
+FILE: lib/otp/sender.ts
+================================================
+import 'server-only';
+
+export type OtpSendResult = { ok: boolean; error?: string };
+
+export async function sendOtpSms(phone: string, code: string): Promise<OtpSendResult> {
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`[otp/dev] SMS to ${phone}: your RadiaStore code is ${code}`);
+    return { ok: true };
+  }
+  console.error('[otp] No SMS/WhatsApp gateway configured. Refusing to silently drop the code.');
+  return { ok: false, error: 'sms_gateway_not_configured' };
+}
 
 
 
@@ -8653,6 +10464,37 @@ export async function listAdminProducts(): Promise<AdminProductRow[]> {
   if (error) throw error;
   return (data as unknown as AdminProductRow[]).map((p) => ({ ...p, images: [...(p.images ?? [])].sort((a, b) => a.sort_order - b.sort_order) }));
 }
+
+export const ADMIN_PRODUCTS_PAGE_SIZE = 20;
+export type AdminProductFilters = { q?: string; page: number };
+export type AdminProductPage = { rows: AdminProductRow[]; total: number; page: number; pageSize: number; pageCount: number };
+
+export async function listAdminProductsPage(filters: AdminProductFilters): Promise<AdminProductPage> {
+  const { requireAdmin } = await import('@/lib/auth/admin');
+  await requireAdmin();
+  const { createSupabaseServiceRoleClient } = await import('@/lib/supabase/server');
+  const supabase = createSupabaseServiceRoleClient();
+
+  let query = supabase
+    .from('products')
+    .select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)', { count: 'exact' })
+    .eq('is_active', true);
+
+  if (filters.q) {
+    const term = sanitizeSearchTerm(filters.q);
+    if (term) query = query.or(buildSearchOr(term));
+  }
+
+  const from = (filters.page - 1) * ADMIN_PRODUCTS_PAGE_SIZE;
+  const to = from + ADMIN_PRODUCTS_PAGE_SIZE - 1;
+  const { data, error, count } = await query.order('created_at', { ascending: false }).range(from, to);
+  if (error) throw error;
+
+  const rows = (data as unknown as AdminProductRow[]).map((p) => ({ ...p, images: [...(p.images ?? [])].sort((a, b) => a.sort_order - b.sort_order) }));
+  const total = count ?? 0;
+  return { rows, total, page: filters.page, pageSize: ADMIN_PRODUCTS_PAGE_SIZE, pageCount: Math.max(1, Math.ceil(total / ADMIN_PRODUCTS_PAGE_SIZE)) };
+}
+
 export { imageUrlFromPath, IMAGE_BUCKET };
 
 
@@ -8679,6 +10521,37 @@ export function buildSearchOr(term: string): string {
     `description_fr.ilike."%${safe}%"`,
     `description_ar.ilike."%${safe}%"`,
   ].join(',');
+}
+
+
+
+================================================
+FILE: lib/search/meilisearch.ts
+================================================
+import 'server-only';
+import { MeiliSearch } from 'meilisearch';
+
+const client = new MeiliSearch({ host: process.env.MEILISEARCH_URL ?? 'http://localhost:7700', apiKey: process.env.MEILI_MASTER_KEY });
+const INDEX = 'products';
+
+export type SearchableProduct = {
+  id: string; slug: string; name_fr: string; name_ar: string; description_fr: string; description_ar: string;
+  category_slug: string; price: number; sale_price: number | null; is_active: boolean;
+};
+
+export async function indexProduct(doc: SearchableProduct): Promise<void> {
+  await client.index(INDEX).addDocuments([doc], { primaryKey: 'id' });
+}
+export async function removeProductFromIndex(id: string): Promise<void> {
+  await client.index(INDEX).deleteDocument(id);
+}
+export async function searchProducts(query: string, limit = 24): Promise<{ id: string; slug: string }[]> {
+  const result = await client.index(INDEX).search(query, {
+    limit,
+    filter: 'is_active = true',
+    attributesToRetrieve: ['id', 'slug'],
+  });
+  return result.hits as { id: string; slug: string }[];
 }
 
 
@@ -10578,6 +12451,601 @@ grant usage, select on all sequences in schema public to service_role;
 
 
 ================================================
+FILE: supabase/migrations/0023_step7_gaps.sql
+================================================
+-- supabase/migrations/0023_step7_gaps.sql
+-- Step 7 close-out: Shipping Rates Editor + Users/Roles management.
+
+create or replace function public.admin_bulk_upsert_shipping_rates(
+  p_actor uuid,
+  p_rows jsonb
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row jsonb;
+  v_code int;
+  v_home int;
+  v_desk int;
+  v_updated int := 0;
+begin
+  if p_actor is null
+     or not exists (select 1 from public.profiles where id = p_actor and role = 'admin') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
+    raise exception 'invalid_input' using errcode = 'P0001';
+  end if;
+  if jsonb_array_length(p_rows) = 0 then
+    raise exception 'empty_input' using errcode = 'P0001';
+  end if;
+  if jsonb_array_length(p_rows) > 69 then
+    raise exception 'too_many_rows' using errcode = 'P0001';
+  end if;
+
+  for v_row in select * from jsonb_array_elements(p_rows)
+  loop
+    v_code := (v_row->>'wilaya_code')::int;
+    v_home := (v_row->>'home_fee')::int;
+    v_desk := (v_row->>'desk_fee')::int;
+
+    if v_code is null or v_home is null or v_desk is null then
+      raise exception 'invalid_row' using errcode = 'P0001';
+    end if;
+    if v_home <= 0 or v_desk <= 0 or v_home > 50000 or v_desk > 50000 then
+      raise exception 'invalid_fee' using errcode = 'P0001';
+    end if;
+    if not exists (select 1 from public.wilayas where code = v_code) then
+      raise exception 'unknown_wilaya' using errcode = 'P0002';
+    end if;
+
+    insert into public.shipping_rates (wilaya_code, home_fee, desk_fee)
+    values (v_code, v_home, v_desk)
+    on conflict (wilaya_code) do update
+      set home_fee = excluded.home_fee, desk_fee = excluded.desk_fee, updated_at = now()
+      where public.shipping_rates.home_fee <> excluded.home_fee
+         or public.shipping_rates.desk_fee <> excluded.desk_fee;
+
+    v_updated := v_updated + 1;
+  end loop;
+
+  insert into public.audit_log (actor, action, target_id, meta)
+  values (p_actor, 'shipping_rates.bulk_updated', null, jsonb_build_object('rows', p_rows));
+
+  return jsonb_build_object('ok', true, 'rows_processed', v_updated);
+end;
+$$;
+
+revoke all on function public.admin_bulk_upsert_shipping_rates(uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.admin_bulk_upsert_shipping_rates(uuid, jsonb) to service_role;
+
+create or replace function public.admin_set_wilaya_active(
+  p_actor uuid,
+  p_wilaya_code int,
+  p_is_active boolean
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_found boolean;
+begin
+  if p_actor is null
+     or not exists (select 1 from public.profiles where id = p_actor and role = 'admin') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_wilaya_code is null or p_is_active is null then
+    raise exception 'invalid_input' using errcode = 'P0001';
+  end if;
+
+  update public.wilayas set is_active = p_is_active where code = p_wilaya_code
+  returning true into v_found;
+
+  if v_found is null then
+    raise exception 'unknown_wilaya' using errcode = 'P0002';
+  end if;
+
+  insert into public.audit_log (actor, action, target_id, meta)
+  values (p_actor, 'wilaya.active_toggled', p_wilaya_code::text, jsonb_build_object('is_active', p_is_active));
+
+  return jsonb_build_object('ok', true, 'wilaya_code', p_wilaya_code, 'is_active', p_is_active);
+end;
+$$;
+
+revoke all on function public.admin_set_wilaya_active(uuid, int, boolean) from public, anon, authenticated;
+grant execute on function public.admin_set_wilaya_active(uuid, int, boolean) to service_role;
+
+create or replace function public.admin_set_user_role(
+  p_actor uuid,
+  p_target uuid,
+  p_role text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_target_current_role text;
+  v_admin_count int;
+begin
+  if p_actor is null
+     or not exists (select 1 from public.profiles where id = p_actor and role = 'admin') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_role not in ('customer', 'admin') then
+    raise exception 'invalid_role' using errcode = 'P0001';
+  end if;
+  if p_target is null then
+    raise exception 'invalid_input' using errcode = 'P0001';
+  end if;
+  if p_target = p_actor then
+    raise exception 'cannot_change_own_role' using errcode = 'P0001';
+  end if;
+
+  select role into v_target_current_role from public.profiles where id = p_target for update;
+  if not found then
+    raise exception 'user_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_target_current_role = p_role then
+    return jsonb_build_object('ok', true, 'user_id', p_target, 'role', p_role, 'unchanged', true);
+  end if;
+
+  if v_target_current_role = 'admin' and p_role = 'customer' then
+    select count(*) into v_admin_count from public.profiles where role = 'admin';
+    if v_admin_count <= 1 then
+      raise exception 'last_admin' using errcode = 'P0001';
+    end if;
+  end if;
+
+  update public.profiles set role = p_role where id = p_target;
+
+  insert into public.audit_log (actor, action, target_id, meta)
+  values (p_actor, 'user.role_changed', p_target::text, jsonb_build_object('from', v_target_current_role, 'to', p_role));
+
+  return jsonb_build_object('ok', true, 'user_id', p_target, 'role', p_role, 'unchanged', false);
+end;
+$$;
+
+revoke all on function public.admin_set_user_role(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.admin_set_user_role(uuid, uuid, text) to service_role;
+
+create or replace function public.admin_list_users(
+  p_actor uuid,
+  p_q text default null,
+  p_role text default null,
+  p_limit int default 25,
+  p_offset int default 0
+) returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_q text := nullif(trim(coalesce(p_q, '')), '');
+  v_total int;
+  v_rows jsonb;
+begin
+  if p_actor is null
+     or not exists (select 1 from public.profiles where id = p_actor and role = 'admin') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_role is not null and p_role not in ('customer', 'admin') then
+    raise exception 'invalid_role' using errcode = 'P0001';
+  end if;
+  if p_limit is null or p_limit < 1 or p_limit > 100 then
+    raise exception 'invalid_limit' using errcode = 'P0001';
+  end if;
+
+  select count(*) into v_total
+  from public.profiles p
+  where (p_role is null or p.role = p_role)
+    and (v_q is null or p.full_name ilike '%'||v_q||'%' or p.email ilike '%'||v_q||'%');
+
+  select coalesce(jsonb_agg(x order by x.created_at desc), '[]'::jsonb) into v_rows
+  from (
+    select
+      p.id, p.email, p.full_name, p.role, p.phone,
+      (p.phone_verified_at is not null) as phone_verified,
+      p.created_at,
+      coalesce(o.orders_count, 0) as orders_count
+    from public.profiles p
+    left join (
+      select customer_id, count(*) as orders_count
+      from public.orders
+      where customer_id is not null
+      group by customer_id
+    ) o on o.customer_id = p.id
+    where (p_role is null or p.role = p_role)
+      and (v_q is null or p.full_name ilike '%'||v_q||'%' or p.email ilike '%'||v_q||'%')
+    order by p.created_at desc
+    limit p_limit offset p_offset
+  ) x;
+
+  return jsonb_build_object('rows', v_rows, 'total', v_total);
+end;
+$$;
+
+revoke all on function public.admin_list_users(uuid, text, text, int, int) from public, anon, authenticated;
+grant execute on function public.admin_list_users(uuid, text, text, int, int) to service_role;
+
+
+
+================================================
+FILE: supabase/migrations/0024_customer_account.sql
+================================================
+-- supabase/migrations/0024_customer_account.sql
+-- Step 8: Customer Account.
+
+alter table public.profiles
+  add column if not exists phone text
+    check (phone is null or phone ~ '^0[5-7][0-9]{8}$'),
+  add column if not exists phone_verified_at timestamptz,
+  add column if not exists address_wilaya_code int references public.wilayas(code) on update cascade on delete set null,
+  add column if not exists address_commune text check (address_commune is null or length(address_commune) between 1 and 120),
+  add column if not exists address_line text check (address_line is null or length(address_line) between 1 and 300),
+  add column if not exists address_delivery_type public.delivery_type;
+
+create unique index if not exists profiles_verified_phone_uidx
+  on public.profiles (phone) where phone_verified_at is not null;
+
+grant update (full_name, address_wilaya_code, address_commune, address_line, address_delivery_type)
+  on public.profiles to authenticated;
+
+drop function if exists public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text);
+
+create or replace function public.create_order_atomic(
+  p_customer_name text,
+  p_phone text,
+  p_wilaya_code int,
+  p_commune text,
+  p_address text,
+  p_delivery_type public.delivery_type,
+  p_note text,
+  p_items jsonb,
+  p_payment_method text,
+  p_idempotency_key text,
+  p_honeypot text,
+  p_customer_id uuid default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order_id uuid;
+  v_public_id text;
+  v_subtotal int := 0;
+  v_shipping int;
+  v_total int;
+  v_wilaya_fr text;
+  v_wilaya_ar text;
+  v_is_provisional boolean;
+  v_item jsonb;
+  v_variant record;
+  v_unit_price int;
+begin
+  if p_honeypot is not null and length(trim(p_honeypot)) > 0 then
+    raise exception 'honeypot' using errcode = 'P0001';
+  end if;
+
+  if p_customer_id is not null and not exists (select 1 from auth.users where id = p_customer_id) then
+    raise exception 'invalid_customer' using errcode = 'P0001';
+  end if;
+
+  if p_idempotency_key is not null then
+    select id, public_id into v_order_id, v_public_id from public.orders where idempotency_key = p_idempotency_key;
+    if found then
+      return jsonb_build_object('order_id', v_order_id, 'public_id', v_public_id, 'duplicate', true);
+    end if;
+  end if;
+
+  select name_fr, name_ar, is_provisional into v_wilaya_fr, v_wilaya_ar, v_is_provisional
+  from public.wilayas where code = p_wilaya_code and is_active = true;
+  if not found then raise exception 'unknown_wilaya' using errcode = 'P0002'; end if;
+
+  v_shipping := public.get_shipping_fee(p_wilaya_code, p_delivery_type);
+
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    if (v_item->>'quantity')::int <= 0 or (v_item->>'quantity')::int > 10 then
+      raise exception 'invalid_quantity' using errcode = 'P0001';
+    end if;
+    select pv.id, pv.product_id, pv.stock, p.price, p.sale_price, p.is_active, p.name_fr, p.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar, pv.color_hex
+    into v_variant
+    from public.product_variants pv join public.products p on p.id = pv.product_id
+    where pv.id = (v_item->>'variant_id')::uuid for update;
+
+    if not found or not v_variant.is_active then raise exception 'invalid_variant' using errcode = 'P0001'; end if;
+    if v_variant.stock < (v_item->>'quantity')::int then raise exception 'insufficient_stock' using errcode = 'P0001'; end if;
+
+    v_unit_price := coalesce(v_variant.sale_price, v_variant.price);
+    v_subtotal := v_subtotal + v_unit_price * (v_item->>'quantity')::int;
+
+    update public.product_variants set stock = stock - (v_item->>'quantity')::int where id = v_variant.id;
+  end loop;
+
+  if v_subtotal <= 0 then raise exception 'empty_order' using errcode = 'P0001'; end if;
+  v_total := v_subtotal + v_shipping;
+  v_public_id := 'RS-' || to_char(now(), 'YYYYMMDD') || '-' || upper(substr(md5(gen_random_uuid()::text),1,8));
+
+  insert into public.orders (public_id, customer_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, note, subtotal, shipping, total, status, idempotency_key)
+  values (v_public_id, p_customer_id, trim(p_customer_name), trim(p_phone), p_wilaya_code, v_wilaya_fr, v_wilaya_ar, trim(p_commune), trim(p_address), p_delivery_type, nullif(trim(p_note),''), v_subtotal, v_shipping, v_total, 'new', p_idempotency_key)
+  returning id into v_order_id;
+
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    select p.price, p.sale_price, p.name_fr, p.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar
+    into v_variant from public.product_variants pv join public.products p on p.id=pv.product_id where pv.id=(v_item->>'variant_id')::uuid;
+    v_unit_price := coalesce(v_variant.sale_price, v_variant.price);
+    insert into public.order_items (order_id, product_id, variant_id, product_name_fr, product_name_ar, size, color_name_fr, color_name_ar, unit_price, quantity, line_total)
+    select v_order_id, pv.product_id, pv.id, v_variant.name_fr, v_variant.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar, v_unit_price, (v_item->>'quantity')::int, v_unit_price*(v_item->>'quantity')::int
+    from public.product_variants pv where pv.id=(v_item->>'variant_id')::uuid;
+  end loop;
+
+  insert into public.payments (order_id, method, status, amount) values
+    (v_order_id, p_payment_method, case when p_payment_method='cod' then 'pending' when p_payment_method='manual_baridimob' then 'awaiting_verification' else 'pending' end, v_total);
+
+  insert into public.order_status_history (order_id, from_status, to_status, note) values (v_order_id, null, 'new', 'order.created');
+  insert into public.automation_events (order_id, event_type, payload) values (v_order_id, 'order.created', jsonb_build_object('public_id', v_public_id, 'total', v_total, 'method', p_payment_method));
+  insert into public.audit_log (actor, action, target_id, meta) values (p_customer_id, 'order.created', v_order_id::text, jsonb_build_object('public_id', v_public_id));
+
+  return jsonb_build_object('order_id', v_order_id, 'public_id', v_public_id, 'total', v_total, 'shipping', v_shipping, 'subtotal', v_subtotal, 'duplicate', false);
+end;
+$$;
+
+revoke all on function public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text,uuid) from public, anon, authenticated;
+grant execute on function public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text,uuid) to service_role;
+
+create table if not exists public.phone_otp_codes (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references auth.users(id) on delete cascade,
+  phone text not null check (phone ~ '^0[5-7][0-9]{8}$'),
+  code_hash text not null,
+  expires_at timestamptz not null,
+  consumed_at timestamptz,
+  attempt_count int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists phone_otp_codes_lookup_idx on public.phone_otp_codes (profile_id, phone, created_at desc);
+create index if not exists phone_otp_codes_cleanup_idx on public.phone_otp_codes (expires_at);
+
+alter table public.phone_otp_codes enable row level security;
+revoke all on public.phone_otp_codes from anon, authenticated;
+
+create or replace function public.request_phone_otp(
+  p_profile_id uuid,
+  p_phone text,
+  p_code_hash text,
+  p_ttl_seconds int default 600
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_owner uuid;
+begin
+  if p_profile_id is null or p_phone is null or p_code_hash is null then
+    raise exception 'invalid_input' using errcode = 'P0001';
+  end if;
+  if not exists (select 1 from auth.users where id = p_profile_id) then
+    raise exception 'invalid_profile' using errcode = 'P0001';
+  end if;
+  if p_phone !~ '^0[5-7][0-9]{8}$' then
+    raise exception 'invalid_phone' using errcode = 'P0001';
+  end if;
+
+  select id into v_owner from public.profiles where phone = p_phone and phone_verified_at is not null;
+  if v_owner is not null and v_owner <> p_profile_id then
+    raise exception 'phone_already_claimed' using errcode = 'P0001';
+  end if;
+
+  update public.phone_otp_codes
+     set consumed_at = now()
+   where profile_id = p_profile_id and phone = p_phone and consumed_at is null;
+
+  insert into public.phone_otp_codes (profile_id, phone, code_hash, expires_at)
+  values (p_profile_id, p_phone, p_code_hash, now() + (p_ttl_seconds || ' seconds')::interval);
+
+  insert into public.audit_log (actor, action, target_id, meta)
+  values (p_profile_id, 'account.otp_requested', p_profile_id::text, jsonb_build_object('phone', p_phone));
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.request_phone_otp(uuid, text, text, int) from public, anon, authenticated;
+grant execute on function public.request_phone_otp(uuid, text, text, int) to service_role;
+
+create or replace function public.verify_phone_otp(
+  p_profile_id uuid,
+  p_phone text,
+  p_code_hash text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_code public.phone_otp_codes%rowtype;
+  v_claimed_ids text[];
+  v_claimed_count int;
+begin
+  if p_profile_id is null or p_phone is null or p_code_hash is null then
+    raise exception 'invalid_input' using errcode = 'P0001';
+  end if;
+
+  select * into v_code
+  from public.phone_otp_codes
+  where profile_id = p_profile_id and phone = p_phone and consumed_at is null
+  order by created_at desc
+  limit 1
+  for update;
+
+  if not found then
+    raise exception 'no_pending_code' using errcode = 'P0001';
+  end if;
+  if v_code.expires_at < now() then
+    raise exception 'code_expired' using errcode = 'P0001';
+  end if;
+  if v_code.attempt_count >= 5 then
+    raise exception 'too_many_attempts' using errcode = 'P0001';
+  end if;
+  if v_code.code_hash <> p_code_hash then
+    update public.phone_otp_codes set attempt_count = attempt_count + 1 where id = v_code.id;
+    raise exception 'invalid_code' using errcode = 'P0001';
+  end if;
+
+  update public.phone_otp_codes set consumed_at = now() where id = v_code.id;
+
+  update public.profiles
+     set phone = p_phone, phone_verified_at = now()
+   where id = p_profile_id;
+
+  with claimed as (
+    update public.orders
+       set customer_id = p_profile_id
+     where phone = p_phone and customer_id is null
+    returning public_id
+  )
+  select coalesce(array_agg(public_id), '{}'), count(*) into v_claimed_ids, v_claimed_count from claimed;
+
+  insert into public.audit_log (actor, action, target_id, meta)
+  values (p_profile_id, 'account.phone_verified', p_profile_id::text,
+          jsonb_build_object('phone', p_phone, 'claimed_orders', v_claimed_ids));
+
+  return jsonb_build_object('ok', true, 'claimed_count', v_claimed_count, 'claimed_public_ids', to_jsonb(v_claimed_ids));
+end;
+$$;
+
+revoke all on function public.verify_phone_otp(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.verify_phone_otp(uuid, text, text) to service_role;
+
+create table if not exists public.account_requests (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references auth.users(id) on delete cascade,
+  type text not null check (type in ('deletion', 'export')),
+  status text not null default 'pending' check (status in ('pending', 'done', 'rejected')),
+  note text check (note is null or length(note) <= 500),
+  resolution_note text check (resolution_note is null or length(resolution_note) <= 500),
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz,
+  resolved_by uuid references auth.users(id) on delete set null
+);
+
+create index if not exists account_requests_status_idx on public.account_requests (status, created_at);
+create index if not exists account_requests_profile_idx on public.account_requests (profile_id, created_at desc);
+
+alter table public.account_requests enable row level security;
+create policy account_requests_select on public.account_requests
+  for select to authenticated using (profile_id = auth.uid() or public.is_admin());
+grant select on public.account_requests to authenticated;
+revoke all on public.account_requests from anon;
+
+create or replace function public.file_account_request(
+  p_profile_id uuid,
+  p_type text,
+  p_note text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_note text := nullif(trim(coalesce(p_note, '')), '');
+begin
+  if p_profile_id is null or not exists (select 1 from auth.users where id = p_profile_id) then
+    raise exception 'invalid_profile' using errcode = 'P0001';
+  end if;
+  if p_type not in ('deletion', 'export') then
+    raise exception 'invalid_type' using errcode = 'P0001';
+  end if;
+  if exists (
+    select 1 from public.account_requests
+    where profile_id = p_profile_id and type = p_type and status = 'pending'
+  ) then
+    raise exception 'already_pending' using errcode = 'P0001';
+  end if;
+
+  insert into public.account_requests (profile_id, type, note) values (p_profile_id, p_type, v_note);
+
+  insert into public.audit_log (actor, action, target_id, meta)
+  values (p_profile_id, 'account.request_filed', p_profile_id::text, jsonb_build_object('type', p_type));
+
+  return jsonb_build_object('ok', true, 'type', p_type);
+end;
+$$;
+
+revoke all on function public.file_account_request(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.file_account_request(uuid, text, text) to service_role;
+
+create or replace function public.admin_resolve_account_request(
+  p_actor uuid,
+  p_request_id uuid,
+  p_status text,
+  p_note text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_request public.account_requests%rowtype;
+begin
+  if p_actor is null
+     or not exists (select 1 from public.profiles where id = p_actor and role = 'admin') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_status not in ('done', 'rejected') then
+    raise exception 'invalid_status' using errcode = 'P0001';
+  end if;
+
+  select * into v_request from public.account_requests where id = p_request_id for update;
+  if not found then
+    raise exception 'request_not_found' using errcode = 'P0002';
+  end if;
+  if v_request.status <> 'pending' then
+    raise exception 'already_resolved' using errcode = 'P0001';
+  end if;
+
+  update public.account_requests
+     set status = p_status, resolution_note = nullif(trim(coalesce(p_note, '')), ''),
+         resolved_at = now(), resolved_by = p_actor
+   where id = p_request_id;
+
+  insert into public.audit_log (actor, action, target_id, meta)
+  values (p_actor, 'account.request_resolved', p_request_id::text,
+          jsonb_build_object('type', v_request.type, 'status', p_status, 'profile_id', v_request.profile_id));
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.admin_resolve_account_request(uuid, uuid, text, text) from public, anon, authenticated;
+grant execute on function public.admin_resolve_account_request(uuid, uuid, text, text) to service_role;
+
+
+
+================================================
+FILE: supabase/migrations/0025_fix_step8_grants.sql
+================================================
+-- 0025_fix_step8_grants.sql
+-- Grant service_role access to the new tables created in 0024.
+-- Without this, the admin users page crashes with a 500 when fetching account_requests.
+
+grant select, insert, update, delete on public.account_requests to service_role;
+grant select, insert, update, delete on public.phone_otp_codes to service_role;
+
+
+
+================================================
 FILE: supabase/tests/database/01_anon.test.sql
 ================================================
 begin;
@@ -12073,6 +14541,11 @@ const mockFrom = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServiceRoleClient: () => ({ rpc: mockRpc, from: mockFrom }),
+  createSupabaseServerClient: () => ({
+    auth: {
+      getUser: async () => ({ data: { user: null }, error: null })
+    }
+  })
 }));
 
 vi.mock("@/lib/auth/rate-limit", () => ({
