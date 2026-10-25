@@ -1,37 +1,65 @@
 import 'server-only';
 import Redis from 'ioredis';
+import { logger } from '@/lib/observability/logger';
 
+const PREFIX = 'rs:v1:';
+const BREAKER_MS = 30_000;
 let client: Redis | null = null;
-export function getRedis(): Redis {
-  if (!client) client = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+let breakerUntil = 0;
+const inflight = new Map<string, Promise<unknown>>();
+
+function trip(reason: string): void { breakerUntil = Date.now() + BREAKER_MS; logger.warning(reason, { area: 'cache' }); }
+
+export function getRedis(): Redis | null {
+  const url = process.env.REDIS_URL?.trim();
+  if (!url || Date.now() < breakerUntil) return null;
+  if (client && client.status === 'end') client = null;
+  if (!client) {
+    client = new Redis(url, { lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1_000, commandTimeout: 500, retryStrategy: (times) => (times > 3 ? null : Math.min(times * 200, 1_000)) });
+    client.on('error', (err: Error) => trip(err.message));
+  }
   return client;
 }
-
+async function ready(): Promise<Redis | null> {
+  const c = getRedis();
+  if (!c) return null;
+  if (c.status === 'wait') {
+    try { await c.connect(); } catch (err) { trip(err instanceof Error ? err.message : 'connect failed'); return null; }
+  }
+  return c.status === 'ready' ? c : null;
+}
 export async function getOrSetCache<T>(key: string, ttlSeconds: number, compute: () => Promise<T>): Promise<T> {
-  const redis = getRedis();
-  try {
-    const cached = await redis.get(key);
-    if (cached) return JSON.parse(cached) as T;
-  } catch (err) {
-    console.error('[cache] read failed, falling through to DB:', err);
+  const fullKey = PREFIX + key;
+  const redis = await ready();
+  
+  if (redis) {
+    try { 
+      const hit = await redis.get(fullKey); 
+      if (hit !== null) { 
+        try { 
+          const parsed = JSON.parse(hit) as T;
+          if (parsed !== null && parsed !== undefined) return parsed;
+        } catch { /* corrupted entry: fall through */ } 
+      } 
+    } catch (err) { trip(err instanceof Error ? err.message : 'get failed'); }
   }
-  const fresh = await compute();
-  try {
-    await redis.set(key, JSON.stringify(fresh), 'EX', ttlSeconds);
-  } catch (err) {
-    console.error('[cache] write failed (non-fatal):', err);
-  }
-  return fresh;
+  
+  const existing = inflight.get(fullKey) as Promise<T> | undefined;
+  if (existing) return existing;
+  
+  const pending = (async () => {
+    const fresh = await compute();
+    if (fresh !== null && fresh !== undefined) {
+      const writer = await ready();
+      if (writer) { try { await writer.set(fullKey, JSON.stringify(fresh), 'EX', ttlSeconds); } catch (err) { trip(err instanceof Error ? err.message : 'set failed'); } }
+    }
+    return fresh;
+  })().finally(() => inflight.delete(fullKey));
+  
+  inflight.set(fullKey, pending);
+  return pending;
 }
 
-export async function invalidateCache(key: string): Promise<void> {
-  try {
-    await getRedis().del(key);
-  } catch (err) {
-    console.error('[cache] invalidate failed (non-fatal):', err);
-  }
+export async function invalidateCache(...keys: string[]): Promise<void> {
+  try { const redis = await ready(); if (redis && keys.length > 0) await redis.del(...keys.map((k) => PREFIX + k)); } catch (err) { trip(err instanceof Error ? err.message : 'del failed'); }
 }
-
-export const CACHE_KEYS = {
-  dashboardMetrics: 'admin:dashboard-metrics',
-} as const;
