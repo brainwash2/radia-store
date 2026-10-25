@@ -1,20 +1,26 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
+import { type ColumnDef } from '@tanstack/react-table';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { formatPrice } from '@/lib/format';
 import type { AdminProductRow, CategoryOption } from '@/lib/products/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AdminDataTable } from '@/components/admin/data-table';
 import { ProductFormDialog } from '@/components/admin/product-form-dialog';
 import { deleteProductAction } from '@/lib/actions/admin-products';
 
-type Props = { products: AdminProductRow[]; categories: CategoryOption[]; };
+type Props = { products: AdminProductRow[]; categories: CategoryOption[]; page: number; pageCount: number };
 
-export function AdminProductsTable({ products, categories }: Props) {
+export function AdminProductsTable({ products, categories, page, pageCount }: Props) {
   const t = useTranslations('Admin');
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [deleteTarget, setDeleteTarget] = useState<AdminProductRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -36,6 +42,45 @@ export function AdminProductsTable({ products, categories }: Props) {
     }
   };
 
+  const goToPage = (next: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('page', String(next));
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
+  const columns = useMemo<ColumnDef<AdminProductRow>[]>(
+    () => [
+      { id: 'name', header: t('nameFr'), accessorKey: 'name_fr' },
+      { id: 'slug', header: t('slug'), accessorKey: 'slug', cell: ({ getValue }) => <span className="text-muted-foreground">{getValue() as string}</span> },
+      {
+        id: 'price',
+        header: t('price'),
+        accessorFn: (row) => row.sale_price ?? row.price,
+        cell: ({ row }) => formatPrice(row.original.sale_price ?? row.original.price),
+      },
+      {
+        id: 'actions',
+        header: t('actions'),
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="flex gap-2">
+            <ProductFormDialog categories={categories} product={row.original}>
+              <Button variant="outline" size="sm">
+                <Pencil className="me-1 h-3.5 w-3.5" />
+                {t('editProduct')}
+              </Button>
+            </ProductFormDialog>
+            <Button variant="outline" size="sm" onClick={() => setDeleteTarget(row.original)}>
+              <Trash2 className="me-1 h-3.5 w-3.5" />
+              {t('deleteProduct')}
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [categories, t],
+  );
+
   return (
     <>
       <div className="mb-4 flex justify-end">
@@ -47,45 +92,15 @@ export function AdminProductsTable({ products, categories }: Props) {
         </ProductFormDialog>
       </div>
 
-      {products.length === 0 ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">{t('noProducts')}</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[800px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
-                <th className="p-3">{t('nameFr')}</th>
-                <th className="p-3">{t('slug')}</th>
-                <th className="p-3">{t('price')}</th>
-                <th className="p-3">{t('actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((p) => (
-                <tr key={p.id} className="border-b border-border last:border-0">
-                  <td className="p-3 font-medium">{p.name_fr}</td>
-                  <td className="p-3 text-muted-foreground">{p.slug}</td>
-                  <td className="p-3">{formatPrice(p.sale_price ?? p.price)}</td>
-                  <td className="p-3">
-                    <div className="flex gap-2">
-                      <ProductFormDialog categories={categories} product={p}>
-                        <Button variant="outline" size="sm">
-                          <Pencil className="me-1 h-3.5 w-3.5" />
-                          {t('editProduct')}
-                        </Button>
-                      </ProductFormDialog>
-                      <Button variant="outline" size="sm" onClick={() => setDeleteTarget(p)}>
-                        <Trash2 className="me-1 h-3.5 w-3.5" />
-                        {t('deleteProduct')}
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <AdminDataTable
+        columns={columns}
+        data={products}
+        page={page}
+        pageCount={pageCount}
+        onPageChange={goToPage}
+        getRowId={(row) => row.id}
+        emptyMessage={t('noProducts')}
+      />
 
       <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent>

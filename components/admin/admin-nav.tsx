@@ -10,6 +10,8 @@ const ITEMS: readonly NavItem[] = [
   { href: '/admin/orders', label: 'Commandes' },
   { href: '/admin/payments', label: 'Paiements BaridiMob' },
   { href: '/admin/products', label: 'Produits' },
+  { href: '/admin/shipping', label: 'Livraison' },
+  { href: '/admin/users', label: 'Utilisateurs' },
 ];
 
 export function AdminNav() {
@@ -27,9 +29,7 @@ export function AdminNav() {
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   '-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium transition-colors',
-                  active
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                  active ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground',
                 )}
               >
                 {item.label}

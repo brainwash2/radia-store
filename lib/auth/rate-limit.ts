@@ -1,12 +1,14 @@
 import 'server-only';
 import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
 
-export type RateLimitBucket = 'login' | 'register';
+export type RateLimitBucket = 'login' | 'register' | 'otp_request' | 'otp_verify';
 export type RateLimitResult = { ok: true; remaining: number } | { ok: false; retryAfterSeconds: number };
 
 const WINDOWS: Record<RateLimitBucket, { max: number; windowSec: number }> = {
   login: { max: 10, windowSec: 15 * 60 },
   register: { max: 5, windowSec: 60 * 60 },
+  otp_request: { max: 3, windowSec: 10 * 60 },
+  otp_verify: { max: 8, windowSec: 10 * 60 },
 };
 
 export async function checkAndConsumeRateLimit(bucket: RateLimitBucket, identifier: string): Promise<RateLimitResult> {

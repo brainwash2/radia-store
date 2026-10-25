@@ -1,17 +1,16 @@
 import { Link } from '@/i18n/routing';
 import { OrderFiltersForm } from '@/components/admin/order-filters';
-import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
+import { AdminOrdersTable } from '@/components/admin/admin-orders-table';
 import { requireAdminPage } from '@/lib/admin/guard';
 import { listAdminOrders, parseOrderFilters } from '@/lib/admin/orders';
-import { hasActiveFilters, ordersQueryString } from '@/lib/admin/filters';
+import { hasActiveFilters } from '@/lib/admin/filters';
 import { formatDateTime, formatPhone } from '@/lib/admin/format';
-import type { AdminOrderListRow } from '@/lib/admin/types';
+import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
 import { formatPrice } from '@/lib/format';
 import { PAYMENT_METHOD_LABELS_FR } from '@/lib/orders/transitions';
+import type { AdminOrderListRow } from '@/lib/admin/types';
 
-type Props = {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-};
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 function PaymentCell({ row }: { row: AdminOrderListRow }) {
   if (row.paymentMethod === null || row.paymentStatus === null) {
@@ -32,9 +31,6 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
   const result = await listAdminOrders(filters);
   const { rows } = result;
 
-  const prevHref = result.page > 1 ? `/admin/orders${ordersQueryString(filters, { page: result.page - 1 })}` : null;
-  const nextHref = result.page < result.pageCount ? `/admin/orders${ordersQueryString(filters, { page: result.page + 1 })}` : null;
-
   return (
     <div className="space-y-6">
       <header>
@@ -53,7 +49,6 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
         </p>
       ) : (
         <>
-          {/* Phones and small tablets: one card per order. */}
           <ul className="space-y-3 md:hidden">
             {rows.map((row) => (
               <li key={row.id}>
@@ -83,67 +78,7 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
             ))}
           </ul>
 
-          {/* Desktop: table. */}
-          <div className="hidden overflow-x-auto rounded-md border border-border bg-card shadow-sm md:block">
-            <table className="w-full min-w-[860px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
-                  <th scope="col" className="p-3">Commande</th>
-                  <th scope="col" className="p-3">Date</th>
-                  <th scope="col" className="p-3">Client</th>
-                  <th scope="col" className="p-3">Wilaya</th>
-                  <th scope="col" className="p-3">Paiement</th>
-                  <th scope="col" className="p-3 text-right">Total</th>
-                  <th scope="col" className="p-3">Statut</th>
-                  <th scope="col" className="p-3"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className="border-b border-border last:border-0 hover:bg-secondary/40">
-                    <td className="p-3 font-mono text-xs">{row.publicId}</td>
-                    <td className="whitespace-nowrap p-3 text-muted-foreground">{formatDateTime(row.createdAt)}</td>
-                    <td className="p-3">
-                      <p className="font-medium">{row.customerName}</p>
-                      <p className="text-xs text-muted-foreground">{formatPhone(row.phone)}</p>
-                    </td>
-                    <td className="p-3">{row.wilayaName}</td>
-                    <td className="p-3"><PaymentCell row={row} /></td>
-                    <td className="whitespace-nowrap p-3 text-right font-medium tabular-nums">{formatPrice(row.total)}</td>
-                    <td className="p-3"><OrderStatusBadge status={row.status} /></td>
-                    <td className="p-3 text-right">
-                      <Link
-                        href={`/admin/orders/${row.publicId}`}
-                        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-                      >
-                        Voir
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
-            {prevHref ? (
-              <Link href={prevHref} className="inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 text-sm hover:bg-secondary">
-                ← Précédent
-              </Link>
-            ) : (
-              <span />
-            )}
-            <span className="text-sm text-muted-foreground">
-              Page {result.page} / {result.pageCount}
-            </span>
-            {nextHref ? (
-              <Link href={nextHref} className="inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 text-sm hover:bg-secondary">
-                Suivant →
-              </Link>
-            ) : (
-              <span />
-            )}
-          </nav>
+          <AdminOrdersTable rows={rows} page={result.page} pageCount={result.pageCount} />
         </>
       )}
     </div>

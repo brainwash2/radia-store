@@ -103,4 +103,35 @@ export async function listAdminProducts(): Promise<AdminProductRow[]> {
   if (error) throw error;
   return (data as unknown as AdminProductRow[]).map((p) => ({ ...p, images: [...(p.images ?? [])].sort((a, b) => a.sort_order - b.sort_order) }));
 }
+
+export const ADMIN_PRODUCTS_PAGE_SIZE = 20;
+export type AdminProductFilters = { q?: string; page: number };
+export type AdminProductPage = { rows: AdminProductRow[]; total: number; page: number; pageSize: number; pageCount: number };
+
+export async function listAdminProductsPage(filters: AdminProductFilters): Promise<AdminProductPage> {
+  const { requireAdmin } = await import('@/lib/auth/admin');
+  await requireAdmin();
+  const { createSupabaseServiceRoleClient } = await import('@/lib/supabase/server');
+  const supabase = createSupabaseServiceRoleClient();
+
+  let query = supabase
+    .from('products')
+    .select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)', { count: 'exact' })
+    .eq('is_active', true);
+
+  if (filters.q) {
+    const term = sanitizeSearchTerm(filters.q);
+    if (term) query = query.or(buildSearchOr(term));
+  }
+
+  const from = (filters.page - 1) * ADMIN_PRODUCTS_PAGE_SIZE;
+  const to = from + ADMIN_PRODUCTS_PAGE_SIZE - 1;
+  const { data, error, count } = await query.order('created_at', { ascending: false }).range(from, to);
+  if (error) throw error;
+
+  const rows = (data as unknown as AdminProductRow[]).map((p) => ({ ...p, images: [...(p.images ?? [])].sort((a, b) => a.sort_order - b.sort_order) }));
+  const total = count ?? 0;
+  return { rows, total, page: filters.page, pageSize: ADMIN_PRODUCTS_PAGE_SIZE, pageCount: Math.max(1, Math.ceil(total / ADMIN_PRODUCTS_PAGE_SIZE)) };
+}
+
 export { imageUrlFromPath, IMAGE_BUCKET };

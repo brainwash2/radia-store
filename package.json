@@ -2,9 +2,7 @@
   "name": "radiastore",
   "version": "0.1.0",
   "private": true,
-  "engines": {
-    "node": ">=24"
-  },
+  "engines": { "node": ">=24" },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -23,6 +21,7 @@
     "@radix-ui/react-slot": "^1.5.0",
     "@supabase/ssr": "^0.7.0",
     "@supabase/supabase-js": "^2.58.0",
+    "@tanstack/react-table": "^8.21.3",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.0.0",
@@ -35,7 +34,9 @@
     "sonner": "^2.0.0",
     "tailwind-merge": "^2.5.2",
     "zod": "^3.23.8",
-    "zustand": "^5.0.15"
+    "zustand": "^5.0.15",
+    "ioredis": "^5.4.1",
+    "meilisearch": "^0.41.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.0",
