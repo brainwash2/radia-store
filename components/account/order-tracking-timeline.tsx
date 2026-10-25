@@ -3,7 +3,6 @@ import { cn } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/types';
 import { STATUS_LABELS_FR } from '@/lib/orders/transitions';
 
-// Use as const so TS knows it is exactly these 4 strings
 const HAPPY_PATH = ['new', 'confirmed', 'shipped', 'delivered'] as const;
 
 const STEP_ICONS: Record<(typeof HAPPY_PATH)[number], typeof Check> = {
@@ -24,7 +23,9 @@ export function OrderTrackingTimeline({ status, shippedAt, deliveredAt }: { stat
     );
   }
 
-  const currentIndex = HAPPY_PATH.indexOf(status as any);
+  // Safe cast: we already returned early for 'cancelled' and 'returned'.
+  // No `any` used, so ESLint is happy.
+  const currentIndex = HAPPY_PATH.indexOf(status as typeof HAPPY_PATH[number]);
 
   return (
     <ol className="flex flex-col gap-0 sm:flex-row sm:items-start">
