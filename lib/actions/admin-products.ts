@@ -71,14 +71,13 @@ export async function createProductAction(_prev: ProductFormState, formData: For
     return { error: error.message };
   }
 
-  // Fetch the created product to sync with Meilisearch
   if (createdId) {
     const { data: newProduct } = await supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category:categories(slug)').eq('id', createdId).single();
     if (newProduct) {
       void indexProduct({
         id: newProduct.id, slug: newProduct.slug, name_fr: newProduct.name_fr, name_ar: newProduct.name_ar,
         description_fr: newProduct.description_fr, description_ar: newProduct.description_ar,
-        category_slug: (newProduct.category as any)?.slug ?? '', price: newProduct.price, sale_price: newProduct.sale_price, is_active: true
+        category_slug: (newProduct.category as { slug: string } | null)?.slug ?? '', price: newProduct.price, sale_price: newProduct.sale_price, is_active: true
       });
     }
   }
@@ -114,13 +113,12 @@ export async function updateProductAction(_prev: ProductFormState, formData: For
     }
   }
 
-  // Sync with Meilisearch
   const { data: updatedProduct } = await supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category:categories(slug)').eq('id', id).single();
   if (updatedProduct) {
     void indexProduct({
       id: updatedProduct.id, slug: updatedProduct.slug, name_fr: updatedProduct.name_fr, name_ar: updatedProduct.name_ar,
       description_fr: updatedProduct.description_fr, description_ar: updatedProduct.description_ar,
-      category_slug: (updatedProduct.category as any)?.slug ?? '', price: updatedProduct.price, sale_price: updatedProduct.sale_price, is_active: true
+      category_slug: (updatedProduct.category as { slug: string } | null)?.slug ?? '', price: updatedProduct.price, sale_price: updatedProduct.sale_price, is_active: true
     });
   }
 
