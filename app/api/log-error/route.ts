@@ -16,7 +16,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   const limit = await checkAndConsumeRateLimit('client_error', `client_error:${ip}`);
   if (!limit.ok) return NextResponse.json({ ok: false }, { status: 429 });
 
-  logger.error(typeof message === 'string' ? new Error(message.slice(0, 2000)) : 'unknown client error', {
+  // Fix: Ensure the message is a string for the logger
+  const errorMsg = typeof message === 'string' ? message.slice(0, 2000) : 'unknown client error';
+  logger.error(errorMsg, {
     digest: typeof digest === 'string' ? digest.slice(0, 200) : undefined,
     path: typeof path === 'string' ? path.slice(0, 300) : undefined,
   });

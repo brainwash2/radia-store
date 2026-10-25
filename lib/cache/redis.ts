@@ -8,7 +8,13 @@ let client: Redis | null = null;
 let breakerUntil = 0;
 const inflight = new Map<string, Promise<unknown>>();
 
-function trip(reason: string): void { breakerUntil = Date.now() + BREAKER_MS; logger.warning(reason, { area: 'cache' }); }
+// Fix: Export both keys to satisfy imports in admin pages
+export const CACHE_KEYS = {
+  adminDashboard: 'admin:dashboard:metrics',
+  dashboardMetrics: 'admin:dashboard:metrics'
+} as const;
+
+function trip(reason: string): void { breakerUntil = Date.now() + BREAKER_MS; logger.warn(reason, { area: 'cache' }); }
 
 export function getRedis(): Redis | null {
   const url = process.env.REDIS_URL?.trim();
@@ -31,22 +37,11 @@ async function ready(): Promise<Redis | null> {
 export async function getOrSetCache<T>(key: string, ttlSeconds: number, compute: () => Promise<T>): Promise<T> {
   const fullKey = PREFIX + key;
   const redis = await ready();
-  
   if (redis) {
-    try { 
-      const hit = await redis.get(fullKey); 
-      if (hit !== null) { 
-        try { 
-          const parsed = JSON.parse(hit) as T;
-          if (parsed !== null && parsed !== undefined) return parsed;
-        } catch { /* corrupted entry: fall through */ } 
-      } 
-    } catch (err) { trip(err instanceof Error ? err.message : 'get failed'); }
+    try { const hit = await redis.get(fullKey); if (hit !== null) { try { const parsed = JSON.parse(hit) as T; if (parsed !== null && parsed !== undefined) return parsed; } catch { /* fall through */ } } } catch (err) { trip(err instanceof Error ? err.message : 'get failed'); }
   }
-  
   const existing = inflight.get(fullKey) as Promise<T> | undefined;
   if (existing) return existing;
-  
   const pending = (async () => {
     const fresh = await compute();
     if (fresh !== null && fresh !== undefined) {
@@ -55,11 +50,9 @@ export async function getOrSetCache<T>(key: string, ttlSeconds: number, compute:
     }
     return fresh;
   })().finally(() => inflight.delete(fullKey));
-  
   inflight.set(fullKey, pending);
   return pending;
 }
-
 export async function invalidateCache(...keys: string[]): Promise<void> {
   try { const redis = await ready(); if (redis && keys.length > 0) await redis.del(...keys.map((k) => PREFIX + k)); } catch (err) { trip(err instanceof Error ? err.message : 'del failed'); }
 }
