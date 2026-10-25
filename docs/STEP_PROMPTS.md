@@ -5,20 +5,10 @@
 2. DO NOT wait for a "PROCEED" or "GATE PASSED". Provide the complete code immediately.
 3. Output full files in text blocks with exact file paths. No sandboxes.
 
-## STEP 4-6.5: [COMPLETED & VERIFIED IN PRODUCTION]
-(Auth, Orders Core, Payments, Storefront integration).
+## STEPS 4-9: [COMPLETED & VERIFIED IN PRODUCTION]
+(Auth, Orders, Payments, Storefront, Admin, Customer Account, Hardening).
 
-## STEP 7: [COMPLETED & VERIFIED IN PRODUCTION]
-(Admin dashboard, orders, products, shipping editor, users/roles, TanStack Table v8).
-
-## STEP 8: [COMPLETED & VERIFIED IN PRODUCTION]
-(Customer Account, OTP claiming, order history, tracking timeline).
-
-## STEP 9: Hardening (CURRENT TASK)
-Deliver: security headers, strict CSP (nonces), HSTS, rate limiting review, error boundaries (error.tsx), logging (Sentry), dependency audit, secret scan, robots/sitemap. Threat model and A01-A10 OWASP mapping.
-**SYSTEM DESIGN UPGRADES:** Provide the exact architectural plan and code for integrating **Redis** (caching dashboard metrics) and **Meilisearch/Typesense** (product search).
-
-## STEP 10: QA and UAT
+## STEP 10: QA and UAT (CURRENT TASK)
 Playwright suite (360px/1280px, FR/AR/RTL), axe accessibility, Lighthouse budgets, OWASP ZAP baseline, manual pentest checklist, UAT script.
 
 ## STEP 11: Launch

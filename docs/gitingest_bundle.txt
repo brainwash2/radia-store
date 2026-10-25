@@ -3,6 +3,7 @@ Directory structure:
     ├── components.json
     ├── docker-compose.yml
     ├── eslint.config.mjs
+    ├── instrumentation.ts
     ├── next.config.ts
     ├── package.json
     ├── playwright.config.ts
@@ -12,19 +13,25 @@ Directory structure:
     ├── ROLE.md
     ├── tsconfig.json
     ├── vitest.config.mts
+    ├── .env.example
     ├── .nvmrc
     ├── app/
     │   ├── fonts.ts
+    │   ├── global-error.tsx
     │   ├── globals.css
     │   ├── layout.tsx
     │   ├── page.tsx
+    │   ├── robots.ts
+    │   ├── sitemap.ts
     │   ├── [locale]/
+    │   │   ├── error.tsx
     │   │   ├── layout.tsx
     │   │   ├── not-found.tsx
     │   │   ├── page.tsx
     │   │   ├── about/
     │   │   │   └── page.tsx
     │   │   ├── account/
+    │   │   │   ├── error.tsx
     │   │   │   ├── layout.tsx
     │   │   │   ├── page.tsx
     │   │   │   ├── orders/
@@ -34,6 +41,7 @@ Directory structure:
     │   │   │   └── profile/
     │   │   │       └── page.tsx
     │   │   ├── admin/
+    │   │   │   ├── error.tsx
     │   │   │   ├── layout.tsx
     │   │   │   ├── page.tsx
     │   │   │   ├── orders/
@@ -71,6 +79,8 @@ Directory structure:
     │   │   └── shop/
     │   │       └── page.tsx
     │   └── api/
+    │       ├── log-error/
+    │       │   └── route.ts
     │       └── webhooks/
     │           └── chargily/
     │               └── route.ts
@@ -167,6 +177,9 @@ Directory structure:
     │   │   └── shipping.ts
     │   ├── geo/
     │   │   └── wilayas.ts
+    │   ├── observability/
+    │   │   ├── logger.ts
+    │   │   └── transport.ts
     │   ├── orders/
     │   │   ├── confirmation-token.ts
     │   │   ├── errors.ts
@@ -179,6 +192,9 @@ Directory structure:
     │   │   └── search.ts
     │   ├── search/
     │   │   └── meilisearch.ts
+    │   ├── security/
+    │   │   ├── headers.ts
+    │   │   └── nonce.ts
     │   ├── supabase/
     │   │   ├── client.ts
     │   │   ├── middleware.ts
@@ -325,6 +341,18 @@ export default eslintConfig;
 
 
 ================================================
+FILE: instrumentation.ts
+================================================
+import type { Instrumentation } from 'next';
+
+export const onRequestError: Instrumentation.onRequestError = async (error, request) => {
+  const { logger } = await import('@/lib/observability/logger');
+  logger.error(error, { path: request.path });
+};
+
+
+
+================================================
 FILE: next.config.ts
 ================================================
 import type { NextConfig } from 'next';
@@ -382,7 +410,9 @@ FILE: package.json
   "name": "radiastore",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -404,7 +434,9 @@ FILE: package.json
     "@tanstack/react-table": "^8.21.3",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
+    "ioredis": "^5.11.1",
     "lucide-react": "^1.0.0",
+    "meilisearch": "^0.41.0",
     "next": "^16.4.2",
     "next-intl": "^4.14.9",
     "react": "^19.3.1",
@@ -414,9 +446,7 @@ FILE: package.json
     "sonner": "^2.0.0",
     "tailwind-merge": "^2.5.2",
     "zod": "^3.23.8",
-    "zustand": "^5.0.15",
-    "ioredis": "^5.4.1",
-    "meilisearch": "^0.41.0"
+    "zustand": "^5.0.15"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.0",
@@ -424,9 +454,11 @@ FILE: package.json
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "dotenv": "^18.0.9",
     "eslint": "^10.0.0",
     "eslint-config-next": "^16.0.0",
     "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
     "tw-animate-css": "^1.4.0",
     "typescript": "~5.9.0",
     "vite-tsconfig-paths": "^6.1.1",
@@ -539,20 +571,28 @@ import createMiddleware from 'next-intl/middleware';
 import type { NextRequest } from 'next/server';
 import { routing } from './i18n/routing';
 import { updateSupabaseSession } from './lib/supabase/middleware';
+import { buildSecurityHeaders } from './lib/security/headers';
 
 const intlMiddleware = createMiddleware(routing);
 
 export default async function proxy(request: NextRequest) {
-  // 1. Refresh Supabase session cookies. This also mutates `request.cookies`
-  //    so the downstream next-intl middleware sees the refreshed session.
-  const supabaseResponse = await updateSupabaseSession(request);
+  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+  const { csp, headers: securityHeaders } = buildSecurityHeaders(nonce);
 
-  // 2. Run next-intl (locale routing).
+  request.headers.set('x-nonce', nonce);
+  request.headers.set('Content-Security-Policy', csp);
+
+  const supabaseResponse = await updateSupabaseSession(request);
   const intlResponse = await intlMiddleware(request);
 
-  // 3. Merge any cookies Supabase set onto the intl response.
   for (const cookie of supabaseResponse.cookies.getAll()) {
     intlResponse.cookies.set(cookie);
+  }
+
+  intlResponse.headers.set('Content-Security-Policy', csp);
+  intlResponse.headers.set('x-nonce', nonce);
+  for (const [key, value] of Object.entries(securityHeaders)) {
+    intlResponse.headers.set(key, value);
   }
 
   return intlResponse;
@@ -561,6 +601,7 @@ export default async function proxy(request: NextRequest) {
 export const config = {
   matcher: ['/((?!api|_next|_vercel|.*\\..*).*)'],
 };
+
 
 
 ================================================
@@ -689,6 +730,54 @@ export default defineConfig({
 
 
 ================================================
+FILE: .env.example
+================================================
+# ---------------------------------------------------------------------------
+# RadiaStore — environment variable names only. Copy to .env.local.
+# Never commit .env.local. Values below are placeholders.
+# ---------------------------------------------------------------------------
+
+# Supabase (Step 2)
+NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+
+# Legacy JWT anon key (current @supabase/ssr default):
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+
+# New publishable key (sb_publishable_...). Use once the project adopts the new API keys:
+# NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+
+# Server-only service-role key. Never expose to the browser.
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+
+# New secret key (sb_secret_...). Use once the project adopts the new API keys:
+# SUPABASE_SECRET_KEY=sb_secret_...
+
+# Chargily Pay (Step 6; not enabled at launch)
+CHARGILY_PUBLIC_KEY=test_pk_...
+CHARGILY_SECRET_KEY=test_sk_...
+
+# Automation outbox webhook signature (Step 5 / Step 12)
+AUTOMATION_WEBHOOK_SECRET=change-me
+
+# Public site URL (no trailing slash)
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+
+# Step 9: Redis (self-hosted via docker-compose.yml, same VPS as Supabase)
+REDIS_URL=redis://:change-me@localhost:6379
+REDIS_PASSWORD=change-me
+
+# Step 9: Meilisearch (self-hosted via docker-compose.yml). Leave unset to
+# keep the ilike fallback in lib/products/queries.ts — nothing breaks.
+MEILISEARCH_URL=http://localhost:7700
+MEILI_MASTER_KEY=change-me
+
+# Step 9: error alerting webhook (optional). Point at a self-hosted n8n
+# workflow, ntfy.sh topic, or Slack-compatible incoming webhook.
+ALERT_WEBHOOK_URL=
+
+
+
+================================================
 FILE: .nvmrc
 ================================================
 24
@@ -705,6 +794,38 @@ export const fontCairo = Cairo({
   variable: '--font-cairo',
   display: 'swap',
 });
+
+
+
+================================================
+FILE: app/global-error.tsx
+================================================
+'use client';
+
+import { useEffect } from 'react';
+
+export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    fetch('/api/log-error', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: error.message, digest: error.digest, path: 'root-layout' }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }, [error]);
+
+  return (
+    <html lang="fr">
+      <body style={{ fontFamily: 'sans-serif', textAlign: 'center', padding: '4rem 1rem' }}>
+        <h1>RadiaStore est momentanément indisponible</h1>
+        <p>Veuillez réessayer dans quelques instants.</p>
+        <button onClick={reset} style={{ marginTop: '1rem', padding: '0.5rem 1.5rem' }}>
+          Réessayer
+        </button>
+      </body>
+    </html>
+  );
+}
 
 
 
@@ -873,6 +994,98 @@ export default function RootPage() {
 
 
 ================================================
+FILE: app/robots.ts
+================================================
+import type { MetadataRoute } from 'next';
+
+export default function robots(): MetadataRoute.Robots {
+  const base = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://radia-store.vercel.app';
+  return {
+    rules: {
+      userAgent: '*',
+      allow: '/',
+      disallow: ['/admin', '/account', '/api', '/cart', '/checkout', '/order-confirmation'],
+    },
+    sitemap: `${base}/sitemap.xml`,
+  };
+}
+
+
+
+================================================
+FILE: app/sitemap.ts
+================================================
+import type { MetadataRoute } from 'next';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import { routing } from '@/i18n/routing';
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const base = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://radia-store.vercel.app';
+  const supabase = createSupabaseServiceRoleClient();
+  const { data: products } = await supabase.from('active_products_summary').select('slug');
+  const { data: categories } = await supabase.from('categories').select('slug').eq('is_active', true);
+
+  const staticPaths = ['', '/shop', '/about', '/contact'];
+  const entries: MetadataRoute.Sitemap = [];
+
+  for (const path of staticPaths) {
+    for (const locale of routing.locales) {
+      entries.push({ url: `${base}/${locale}${path}`, changeFrequency: 'weekly', priority: path === '' ? 1 : 0.7 });
+    }
+  }
+  for (const c of categories ?? []) {
+    for (const locale of routing.locales) {
+      entries.push({ url: `${base}/${locale}/shop?category=${c.slug}`, changeFrequency: 'weekly', priority: 0.6 });
+    }
+  }
+  for (const p of products ?? []) {
+    for (const locale of routing.locales) {
+      entries.push({ url: `${base}/${locale}/product/${p.slug}`, changeFrequency: 'daily', priority: 0.8 });
+    }
+  }
+  return entries;
+}
+
+
+
+================================================
+FILE: app/[locale]/error.tsx
+================================================
+'use client';
+
+import { useEffect } from 'react';
+import { Link } from '@/i18n/routing';
+import { Button } from '@/components/ui/button';
+
+export default function StorefrontError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    fetch('/api/log-error', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: error.message, digest: error.digest, path: window.location.pathname }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }, [error]);
+
+  return (
+    <div className="mx-auto flex max-w-lg flex-col items-center gap-4 px-4 py-24 text-center">
+      <h1 className="font-serif text-2xl">Une erreur est survenue</h1>
+      <p className="text-sm text-muted-foreground">
+        Quelque chose s’est mal passé de notre côté. L’équipe a été notifiée.
+      </p>
+      <div className="flex gap-3">
+        <Button onClick={reset}>Réessayer</Button>
+        <Button variant="outline" asChild>
+          <Link href="/">Retour à l’accueil</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+
+
+================================================
 FILE: app/[locale]/layout.tsx
 ================================================
 import { NextIntlClientProvider } from 'next-intl';
@@ -992,6 +1205,41 @@ export default function AboutPage() {
 }
 function Story({ title, text }: { title: string; text: string }) { return <div><h2 className="font-serif text-2xl text-primary">{title}</h2><p className="mt-3 leading-relaxed text-muted-foreground">{text}</p></div>; }
 function Stat({ icon, value, label }: { icon: React.ReactNode; value: string; label: string }) { return <div><div className="mx-auto flex h-10 w-10 items-center justify-center text-primary">{icon}</div><p className="mt-3 font-serif text-3xl">{value}</p><p className="mt-1 text-sm text-muted-foreground">{label}</p></div>; }
+
+
+
+================================================
+FILE: app/[locale]/account/error.tsx
+================================================
+'use client';
+
+import { useEffect } from 'react';
+import { Link } from '@/i18n/routing';
+import { Button } from '@/components/ui/button';
+
+export default function AccountError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    fetch('/api/log-error', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: error.message, digest: error.digest, path: window.location.pathname }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }, [error]);
+
+  return (
+    <div className="rounded-md border border-destructive/50 bg-destructive/10 p-6 text-destructive">
+      <h2 className="font-serif text-xl font-semibold">Erreur</h2>
+      <p className="mt-2 text-sm">Impossible de charger cette page. L’équipe a été notifiée.</p>
+      <div className="mt-4 flex gap-2">
+        <Button onClick={reset} variant="outline">Réessayer</Button>
+        <Button asChild>
+          <Link href="/account">Mon compte</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 
 
@@ -1264,6 +1512,42 @@ export default async function AccountProfilePage() {
 
 
 ================================================
+FILE: app/[locale]/admin/error.tsx
+================================================
+'use client';
+
+import { useEffect } from 'react';
+import { Link } from '@/i18n/routing';
+import { Button } from '@/components/ui/button';
+
+export default function AdminError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    fetch('/api/log-error', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: error.message, digest: error.digest, path: window.location.pathname }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }, [error]);
+
+  return (
+    <div className="rounded-md border border-destructive/50 bg-destructive/10 p-6 text-destructive">
+      <h2 className="font-serif text-xl font-semibold">Erreur</h2>
+      <p className="mt-2 text-sm">Un problème est survenu sur cette page d’administration. L’équipe a été notifiée.</p>
+      {error.digest ? <p className="mt-1 font-mono text-xs opacity-70">réf. {error.digest}</p> : null}
+      <div className="mt-4 flex gap-2">
+        <Button onClick={reset} variant="outline">Réessayer</Button>
+        <Button asChild>
+          <Link href="/admin">Tableau de bord</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+
+
+================================================
 FILE: app/[locale]/admin/layout.tsx
 ================================================
 import type { Metadata } from 'next';
@@ -1302,6 +1586,7 @@ import { formatDate, formatDateTime } from '@/lib/admin/format';
 import { formatPrice } from '@/lib/format';
 import { ORDER_STATUSES, STATUS_LABELS_FR } from '@/lib/orders/transitions';
 import type { DashboardMetrics } from '@/lib/admin/types';
+import { captureException } from '@/lib/observability/logger';
 
 export default async function AdminDashboardPage() {
   await requireAdminPage();
@@ -1309,8 +1594,9 @@ export default async function AdminDashboardPage() {
   let m: DashboardMetrics;
   try {
     m = await getDashboardMetrics();
+    if (!m) throw new Error('Metrics returned undefined');
   } catch (error) {
-    console.error('[admin/dashboard] failed to load metrics:', error);
+    captureException(error, { area: 'admin.dashboard', severity: 'critical' });
     return (
       <div className="space-y-6">
         <h1 className="font-serif text-3xl md:text-4xl">Tableau de bord</h1>
@@ -1334,66 +1620,26 @@ export default async function AdminDashboardPage() {
       </header>
 
       <section aria-labelledby="todo-title" className="space-y-3">
-        <h2 id="todo-title" className="font-serif text-xl">
-          À traiter
-        </h2>
+        <h2 id="todo-title" className="font-serif text-xl">À traiter</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <MetricCard
-            label="À confirmer"
-            value={String(m.pendingConfirmations)}
-            hint="Nouvelles commandes"
-            href="/admin/orders?status=new"
-            tone="attention"
-            emphasize={m.pendingConfirmations > 0}
-          />
-          <MetricCard
-            label="Justificatifs à vérifier"
-            value={String(m.proofsToVerify)}
-            hint={m.awaitingProof > 0 ? `${m.awaitingProof} en attente d’envoi par le client` : 'BaridiMob'}
-            href="/admin/payments"
-            tone="attention"
-            emphasize={m.proofsToVerify > 0}
-          />
-          <MetricCard
-            label="À expédier"
-            value={String(m.ordersByStatus.confirmed)}
-            hint="Commandes confirmées"
-            href="/admin/orders?status=confirmed"
-          />
-          <MetricCard
-            label="Stock faible"
-            value={String(m.lowStockCount)}
-            hint={`${m.lowStockThreshold} unités ou moins`}
-            href="/admin/products"
-            tone="attention"
-            emphasize={m.lowStockCount > 0}
-          />
+          <MetricCard label="À confirmer" value={String(m.pendingConfirmations)} hint="Nouvelles commandes" href="/admin/orders?status=new" tone="attention" emphasize={m.pendingConfirmations > 0} />
+          <MetricCard label="Justificatifs à vérifier" value={String(m.proofsToVerify)} hint={m.awaitingProof > 0 ? `${m.awaitingProof} en attente d’envoi par le client` : 'BaridiMob'} href="/admin/payments" tone="attention" emphasize={m.proofsToVerify > 0} />
+          <MetricCard label="À expédier" value={String(m.ordersByStatus.confirmed)} hint="Commandes confirmées" href="/admin/orders?status=confirmed" />
+          <MetricCard label="Stock faible" value={String(m.lowStockCount)} hint={`${m.lowStockThreshold} unités ou moins`} href="/admin/products" tone="attention" emphasize={m.lowStockCount > 0} />
         </div>
       </section>
 
       <section aria-labelledby="today-title" className="space-y-3">
-        <h2 id="today-title" className="font-serif text-xl">
-          Aujourd’hui
-        </h2>
+        <h2 id="today-title" className="font-serif text-xl">Aujourd’hui</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <MetricCard label="Commandes reçues" value={String(m.ordersToday)} />
-          <MetricCard
-            label="Chiffre d’affaires réservé"
-            value={formatPrice(m.bookedToday)}
-            hint="Commandes du jour, hors annulées"
-          />
-          <MetricCard
-            label="Chiffre d’affaires réalisé"
-            value={formatPrice(m.realizedToday)}
-            hint="Commandes livrées aujourd’hui"
-          />
+          <MetricCard label="Chiffre d’affaires réservé" value={formatPrice(m.bookedToday)} hint="Commandes du jour, hors annulées" />
+          <MetricCard label="Chiffre d’affaires réalisé" value={formatPrice(m.realizedToday)} hint="Commandes livrées aujourd’hui" />
         </div>
       </section>
 
       <section aria-labelledby="month-title" className="space-y-3">
-        <h2 id="month-title" className="font-serif text-xl">
-          30 derniers jours
-        </h2>
+        <h2 id="month-title" className="font-serif text-xl">30 derniers jours</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <MetricCard label="Commandes reçues" value={String(m.orders30d)} />
           <MetricCard label="Réservé" value={formatPrice(m.booked30d)} hint="Hors annulées" />
@@ -1403,18 +1649,13 @@ export default async function AdminDashboardPage() {
 
       <div className="grid gap-8 lg:grid-cols-2">
         <section aria-labelledby="status-title" className="rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
-          <h2 id="status-title" className="mb-4 font-serif text-xl">
-            Commandes par statut
-          </h2>
+          <h2 id="status-title" className="mb-4 font-serif text-xl">Commandes par statut</h2>
           <ul className="space-y-2">
             {ORDER_STATUSES.map((status) => {
               const count = m.ordersByStatus[status];
               return (
                 <li key={status}>
-                  <Link
-                    href={`/admin/orders?status=${status}`}
-                    className="group block rounded-md p-1.5 hover:bg-secondary"
-                  >
+                  <Link href={`/admin/orders?status=${status}`} className="group block rounded-md p-1.5 hover:bg-secondary">
                     <div className="mb-1 flex items-baseline justify-between text-sm">
                       <span>{STATUS_LABELS_FR[status]}</span>
                       <span className="font-medium tabular-nums">{count}</span>
@@ -1430,9 +1671,7 @@ export default async function AdminDashboardPage() {
         </section>
 
         <section aria-labelledby="stock-title" className="rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
-          <h2 id="stock-title" className="mb-4 font-serif text-xl">
-            Stock faible
-          </h2>
+          <h2 id="stock-title" className="mb-4 font-serif text-xl">Stock faible</h2>
           {m.lowStockItems.length === 0 ? (
             <p className="text-sm text-muted-foreground">Aucune variante sous le seuil de {m.lowStockThreshold} unités.</p>
           ) : (
@@ -1442,26 +1681,16 @@ export default async function AdminDashboardPage() {
                   <li key={item.variantId} className="flex items-center justify-between gap-3 py-2 text-sm">
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{item.productName}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {item.size} · {item.color} · {item.sku}
-                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">{item.size} · {item.color} · {item.sku}</span>
                     </span>
-                    <span
-                      className={
-                        item.stock === 0
-                          ? 'shrink-0 rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-900'
-                          : 'shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900'
-                      }
-                    >
+                    <span className={item.stock === 0 ? 'shrink-0 rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-900' : 'shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900'}>
                       {item.stock === 0 ? 'Rupture' : `${item.stock} restant${item.stock > 1 ? 's' : ''}`}
                     </span>
                   </li>
                 ))}
               </ul>
               {m.lowStockCount > m.lowStockItems.length ? (
-                <p className="mt-3 text-xs text-muted-foreground">
-                  + {m.lowStockCount - m.lowStockItems.length} autres variantes sous le seuil.
-                </p>
+                <p className="mt-3 text-xs text-muted-foreground">+ {m.lowStockCount - m.lowStockItems.length} autres variantes sous le seuil.</p>
               ) : null}
             </>
           )}
@@ -2436,6 +2665,7 @@ import { notFound } from 'next/navigation';
 import { getProductBySlug, getRelatedProducts } from '@/lib/products/queries';
 import { ProductDetail } from '@/components/product-detail';
 import { safeJsonLd } from '@/lib/seo';
+import { getNonce } from '@/lib/security/nonce';
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
 
@@ -2451,17 +2681,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description,
     alternates: {
       canonical: `/${locale}/product/${product.slug}`,
-      languages: {
-        fr: `/fr/product/${product.slug}`,
-        ar: `/ar/product/${product.slug}`,
-      },
+      languages: { fr: `/fr/product/${product.slug}`, ar: `/ar/product/${product.slug}` },
     },
-    openGraph: {
-      title: name,
-      description,
-      type: 'website',
-      images: product.images.length > 0 ? [product.images[0]] : [],
-    },
+    openGraph: { title: name, description, type: 'website', images: product.images.length > 0 ? [product.images[0]] : [] },
   };
 }
 
@@ -2473,6 +2695,7 @@ export default async function ProductPage({ params }: Props) {
   const related = await getRelatedProducts(product, 4);
   const loc = locale as 'fr' | 'ar';
   const hasStock = product.variants.some((v) => v.stock > 0);
+  const nonce = await getNonce();
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -2490,10 +2713,7 @@ export default async function ProductPage({ params }: Props) {
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
-      />
+      <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
       <ProductDetail product={product} related={related} />
     </>
   );
@@ -2596,6 +2816,39 @@ export default async function ShopPage({ params, searchParams }: Props) {
     />
   );
 }
+
+
+================================================
+FILE: app/api/log-error/route.ts
+================================================
+import { NextResponse } from 'next/server';
+import { logger } from '@/lib/observability/logger';
+import { checkAndConsumeRateLimit } from '@/lib/auth/rate-limit';
+
+export async function POST(request: Request): Promise<NextResponse> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ ok: false }, { status: 400 });
+  }
+  if (typeof body !== 'object' || body === null) return NextResponse.json({ ok: false }, { status: 400 });
+
+  const { message, digest, path } = body as Record<string, unknown>;
+  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+  const limit = await checkAndConsumeRateLimit('client_error', `client_error:${ip}`);
+  if (!limit.ok) return NextResponse.json({ ok: false }, { status: 429 });
+
+  // Fix: Ensure the message is a string for the logger
+  const errorMsg = typeof message === 'string' ? message.slice(0, 2000) : 'unknown client error';
+  logger.error(errorMsg, {
+    digest: typeof digest === 'string' ? digest.slice(0, 200) : undefined,
+    path: typeof path === 'string' ? path.slice(0, 300) : undefined,
+  });
+
+  return NextResponse.json({ ok: true });
+}
+
 
 
 ================================================
@@ -7330,93 +7583,40 @@ import { requireAdmin } from '@/lib/auth/admin';
 import { UnauthorizedError } from '@/lib/auth/require-user';
 import type { CurrentUser } from '@/lib/auth/session';
 import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import { invalidateCache, CACHE_KEYS } from '@/lib/cache/redis';
 import { ORDER_STATUSES, canTransition } from '@/lib/orders/transitions';
 import { mapAdminRpcError, type AdminErrorCode } from '@/lib/orders/errors';
 
-/**
- * Admin write actions (Step 7).
- *
- * Contract for every action in this file:
- *  1. `requireAdmin()` runs FIRST, before the input is even parsed and before the
- *     service-role client exists. Anonymous users and customers get
- *     `{ ok: false, errorCode: 'unauthorized' }` (never a throw, never a hint about the schema).
- *  2. Arguments are typed `unknown` on purpose: a Server Action is a public HTTP endpoint,
- *     whatever the TypeScript caller promised. Everything is parsed with Zod.
- *  3. The state change itself happens in ONE Postgres function (migration 0019) that
- *     re-validates the transition, writes order_status_history + audit_log, restocks and
- *     syncs the payment atomically. This file never composes those writes from several calls.
- *  4. The acting admin id always comes from the session, never from the client.
- */
-
-export type AdminActionResult<T = null> =
-  | { ok: true; data: T }
-  | { ok: false; errorCode: AdminErrorCode; message: string };
-
-export type TransitionResult = {
-  publicId: string;
-  from: string;
-  to: string;
-  /** The order had already been paid: the refund is a manual step outside the app. */
-  refundRequired: boolean;
-};
-
-export type PaymentReviewResult = {
-  paymentStatus: string;
-  orderStatus: string;
-};
+export type AdminActionResult<T = null> = { ok: true; data: T } | { ok: false; errorCode: AdminErrorCode; message: string };
+export type TransitionResult = { publicId: string; from: string; to: string; refundRequired: boolean; };
+export type PaymentReviewResult = { paymentStatus: string; orderStatus: string; };
 
 function failure(errorCode: AdminErrorCode, message?: string): { ok: false; errorCode: AdminErrorCode; message: string } {
   const defaults: Partial<Record<AdminErrorCode, string>> = {
-    unauthorized: 'Accès refusé.',
-    invalid_input: 'Données invalides.',
-    illegal_transition: 'Ce changement de statut n’est pas autorisé.',
+    unauthorized: 'Accès refusé.', invalid_input: 'Données invalides.', illegal_transition: 'Ce changement de statut n’est pas autorisé.',
   };
   return { ok: false, errorCode, message: message ?? defaults[errorCode] ?? 'Une erreur est survenue. Réessayez.' };
 }
 
 async function authorize(): Promise<{ ok: true; admin: CurrentUser } | { ok: false }> {
-  try {
-    return { ok: true, admin: await requireAdmin() };
-  } catch (err) {
+  try { return { ok: true, admin: await requireAdmin() }; } catch (err) {
     if (err instanceof UnauthorizedError) return { ok: false };
     throw err;
   }
 }
 
 function refreshAdminViews(): void {
-  // Restocking changes what the storefront shows, so refresh the whole layout.
   revalidatePath('/', 'layout');
+  void invalidateCache(CACHE_KEYS.dashboardMetrics);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
+function str(source: Record<string, unknown>, key: string): string { const v = source[key]; return typeof v === 'string' ? v : ''; }
 
-function str(source: Record<string, unknown>, key: string): string {
-  const v = source[key];
-  return typeof v === 'string' ? v : '';
-}
-
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((v) => (v.length === 0 ? undefined : v))
-    .optional();
-
-// ---------------------------------------------------------------------------
-// Order status transitions
-// ---------------------------------------------------------------------------
+const optionalText = (max: number) => z.string().trim().max(max).transform((v) => (v.length === 0 ? undefined : v)).optional();
 
 const transitionInputSchema = z.object({
-  orderId: z.string().uuid(),
-  /** The status the admin's screen showed. A stale screen is refused by the database. */
-  expectedFrom: z.enum(ORDER_STATUSES),
-  to: z.enum(ORDER_STATUSES),
-  note: optionalText(300),
-  carrier: optionalText(80),
-  trackingNumber: optionalText(80),
+  orderId: z.string().uuid(), expectedFrom: z.enum(ORDER_STATUSES), to: z.enum(ORDER_STATUSES), note: optionalText(300), carrier: optionalText(80), trackingNumber: optionalText(80),
 });
 
 export async function transitionOrderAction(input: unknown): Promise<AdminActionResult<TransitionResult>> {
@@ -7427,19 +7627,12 @@ export async function transitionOrderAction(input: unknown): Promise<AdminAction
   if (!parsed.success) return failure('invalid_input');
   const { orderId, expectedFrom, to, note, carrier, trackingNumber } = parsed.data;
 
-  // Fast feedback only: the database re-checks the same matrix and is the real gate.
   if (!canTransition(expectedFrom, to)) return failure('illegal_transition');
 
   const supabase = createSupabaseServiceRoleClient();
   const { data, error } = await supabase.rpc('admin_transition_order', {
-    p_order_id: orderId,
-    p_to: to,
-    p_actor: auth.admin.id,
-    p_expected_from: expectedFrom,
-    p_note: note ?? null,
-    // Carrier / tracking are only captured when shipping.
-    p_carrier: to === 'shipped' ? (carrier ?? null) : null,
-    p_tracking_number: to === 'shipped' ? (trackingNumber ?? null) : null,
+    p_order_id: orderId, p_to: to, p_actor: auth.admin.id, p_expected_from: expectedFrom, p_note: note ?? null,
+    p_carrier: to === 'shipped' ? (carrier ?? null) : null, p_tracking_number: to === 'shipped' ? (trackingNumber ?? null) : null,
   });
 
   if (error) {
@@ -7450,46 +7643,15 @@ export async function transitionOrderAction(input: unknown): Promise<AdminAction
 
   refreshAdminViews();
   const row: Record<string, unknown> = isRecord(data) ? data : {};
-  return {
-    ok: true,
-    data: {
-      publicId: str(row, 'public_id'),
-      from: str(row, 'from'),
-      to: str(row, 'to'),
-      refundRequired: row.refund_required === true,
-    },
-  };
+  return { ok: true, data: { publicId: str(row, 'public_id'), from: str(row, 'from'), to: str(row, 'to'), refundRequired: row.refund_required === true } };
 }
 
-// ---------------------------------------------------------------------------
-// BaridiMob proof review
-// ---------------------------------------------------------------------------
+const approveInputSchema = z.object({ paymentId: z.string().uuid(), proofPath: z.string().min(1).max(300) });
+const rejectInputSchema = approveInputSchema.extend({ reason: z.string().trim().min(3, 'reason_required').max(300) });
 
-const approveInputSchema = z.object({
-  paymentId: z.string().uuid(),
-  /** The proof the admin was looking at; the database refuses if the customer replaced it meanwhile. */
-  proofPath: z.string().min(1).max(300),
-});
-
-const rejectInputSchema = approveInputSchema.extend({
-  reason: z.string().trim().min(3, 'reason_required').max(300),
-});
-
-async function reviewPayment(
-  adminId: string,
-  paymentId: string,
-  approve: boolean,
-  proofPath: string,
-  reason: string | null,
-): Promise<AdminActionResult<PaymentReviewResult>> {
+async function reviewPayment(adminId: string, paymentId: string, approve: boolean, proofPath: string, reason: string | null): Promise<AdminActionResult<PaymentReviewResult>> {
   const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.rpc('admin_review_payment', {
-    p_payment_id: paymentId,
-    p_approve: approve,
-    p_actor: adminId,
-    p_reason: reason,
-    p_expected_proof_path: proofPath,
-  });
+  const { data, error } = await supabase.rpc('admin_review_payment', { p_payment_id: paymentId, p_approve: approve, p_actor: adminId, p_reason: reason, p_expected_proof_path: proofPath });
 
   if (error) {
     const mapped = mapAdminRpcError(error.message);
@@ -7499,17 +7661,12 @@ async function reviewPayment(
 
   refreshAdminViews();
   const row: Record<string, unknown> = isRecord(data) ? data : {};
-  return {
-    ok: true,
-    data: { paymentStatus: str(row, 'payment_status'), orderStatus: str(row, 'order_status') },
-  };
+  return { ok: true, data: { paymentStatus: str(row, 'payment_status'), orderStatus: str(row, 'order_status') } };
 }
 
 export async function approvePaymentAction(input: unknown): Promise<AdminActionResult<PaymentReviewResult>> {
-  // Authorization before parsing: an anonymous caller learns nothing about the schema.
   const auth = await authorize();
   if (!auth.ok) return failure('unauthorized');
-
   const parsed = approveInputSchema.safeParse(input);
   if (!parsed.success) return failure('invalid_input');
   return reviewPayment(auth.admin.id, parsed.data.paymentId, true, parsed.data.proofPath, null);
@@ -7518,7 +7675,6 @@ export async function approvePaymentAction(input: unknown): Promise<AdminActionR
 export async function rejectPaymentAction(input: unknown): Promise<AdminActionResult<PaymentReviewResult>> {
   const auth = await authorize();
   if (!auth.ok) return failure('unauthorized');
-
   const parsed = rejectInputSchema.safeParse(input);
   if (!parsed.success) {
     const reasonMissing = parsed.error.issues.some((i) => i.message === 'reason_required');
@@ -7539,40 +7695,21 @@ import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth/admin';
 import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
 import { IMAGE_BUCKET } from '@/lib/products/queries';
+import { invalidateCache, CACHE_KEYS } from '@/lib/cache/redis';
+import { indexProduct, removeProductFromIndex } from '@/lib/search/meilisearch';
 
-const MAX_IMAGE_BYTES = 1 * 1024 * 1024; // 1 MB limit (Next.js default)
+const MAX_IMAGE_BYTES = 1 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
-const colorEntrySchema = z.object({
-  name_fr: z.string().min(1).max(80).trim(),
-  name_ar: z.string().min(1).max(80).trim(),
-  hex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-});
+const colorEntrySchema = z.object({ name_fr: z.string().min(1).max(80).trim(), name_ar: z.string().min(1).max(80).trim(), hex: z.string().regex(/^#[0-9a-fA-F]{6}$/) });
 
 const productFormSchema = z.object({
-  slug: z.string().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).trim(),
-  name_fr: z.string().min(1).max(200).trim(),
-  name_ar: z.string().min(1).max(200).trim(),
-  description_fr: z.string().min(1).max(5000).trim(),
-  description_ar: z.string().min(1).max(5000).trim(),
-  price: z.coerce.number().int().positive().max(10_000_000),
-  sale_price: z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), z.coerce.number().int().positive().max(10_000_000).nullable()),
-  category_id: z.string().uuid(),
-  is_new: z.coerce.boolean().default(false),
-  is_best_seller: z.coerce.boolean().default(false),
-  sizes: z.array(z.string().min(1).max(10).trim()).max(12).refine(arr => arr.length > 0),
-  colors: z.array(colorEntrySchema).max(12).refine(arr => arr.length > 0),
-}).refine((data) => !data.sale_price || data.sale_price < data.price, {
-  message: 'Sale price must be less than regular price',
-  path: ['sale_price'],
-});
+  slug: z.string().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).trim(), name_fr: z.string().min(1).max(200).trim(), name_ar: z.string().min(1).max(200).trim(), description_fr: z.string().min(1).max(5000).trim(), description_ar: z.string().min(1).max(5000).trim(), price: z.coerce.number().int().positive().max(10_000_000), sale_price: z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), z.coerce.number().int().positive().max(10_000_000).nullable()), category_id: z.string().uuid(), is_new: z.coerce.boolean().default(false), is_best_seller: z.coerce.boolean().default(false), sizes: z.array(z.string().min(1).max(10).trim()).max(12).refine(arr => arr.length > 0), colors: z.array(colorEntrySchema).max(12).refine(arr => arr.length > 0),
+}).refine((data) => !data.sale_price || data.sale_price < data.price, { message: 'Sale price must be less than regular price', path: ['sale_price'] });
 
 export type ProductFormState = { error?: string; success?: boolean };
 
-function sanitizeFilename(name: string): string {
-  return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
-}
-
+function sanitizeFilename(name: string): string { return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100); }
 function validateImageFile(file: File): string | null {
   if (file.size > MAX_IMAGE_BYTES) return 'Image must be ≤ 1 MB';
   if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type)) return 'Image must be JPEG, PNG, or WebP';
@@ -7590,27 +7727,11 @@ async function uploadImage(file: File): Promise<{ path: string } | { error: stri
 }
 
 function parseProductForm(formData: FormData) {
-  let sizes: string[] = [];
-  let colors: { name_fr: string; name_ar: string; hex: string }[] = [];
-  try {
-    sizes = JSON.parse(formData.get('sizes') as string || '[]');
-    colors = JSON.parse(formData.get('colors') as string || '[]');
-  } catch {
-    return { ok: false as const, error: 'Invalid sizes or colors format' };
-  }
-
-  const raw = {
-    slug: formData.get('slug'), name_fr: formData.get('name_fr'), name_ar: formData.get('name_ar'),
-    description_fr: formData.get('description_fr'), description_ar: formData.get('description_ar'),
-    price: formData.get('price'), sale_price: formData.get('sale_price'), category_id: formData.get('category_id'),
-    is_new: formData.get('is_new') === 'on', is_best_seller: formData.get('is_best_seller') === 'on',
-    sizes, colors,
-  };
+  let sizes: string[] = []; let colors: { name_fr: string; name_ar: string; hex: string }[] = [];
+  try { sizes = JSON.parse(formData.get('sizes') as string || '[]'); colors = JSON.parse(formData.get('colors') as string || '[]'); } catch { return { ok: false as const, error: 'Invalid sizes or colors format' }; }
+  const raw = { slug: formData.get('slug'), name_fr: formData.get('name_fr'), name_ar: formData.get('name_ar'), description_fr: formData.get('description_fr'), description_ar: formData.get('description_ar'), price: formData.get('price'), sale_price: formData.get('sale_price'), category_id: formData.get('category_id'), is_new: formData.get('is_new') === 'on', is_best_seller: formData.get('is_best_seller') === 'on', sizes, colors };
   const parsed = productFormSchema.safeParse(raw);
-  if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return { ok: false as const, error: `${first.path.join('.')}: ${first.message}` };
-  }
+  if (!parsed.success) { const first = parsed.error.issues[0]; return { ok: false as const, error: `${first.path.join('.')}: ${first.message}` }; }
   return { ok: true as const, data: parsed.data };
 }
 
@@ -7629,23 +7750,31 @@ export async function createProductAction(_prev: ProductFormState, formData: For
   }
 
   const supabase = createSupabaseServiceRoleClient();
-  const { error } = await supabase.rpc('create_product_with_variants', {
-    p_product: {
-      slug: data.slug, name_fr: data.name_fr, name_ar: data.name_ar,
-      description_fr: data.description_fr, description_ar: data.description_ar,
-      price: data.price, sale_price: data.sale_price, category_id: data.category_id,
-      is_new: data.is_new, is_best_seller: data.is_best_seller,
-    },
+  const { data: createdId, error } = await supabase.rpc('create_product_with_variants', {
+    p_product: { slug: data.slug, name_fr: data.name_fr, name_ar: data.name_ar, description_fr: data.description_fr, description_ar: data.description_ar, price: data.price, sale_price: data.sale_price, category_id: data.category_id, is_new: data.is_new, is_best_seller: data.is_best_seller },
     p_variants: data.colors.flatMap(c => data.sizes.map(s => ({ size: s, name_fr: c.name_fr, name_ar: c.name_ar, hex: c.hex }))),
     p_image_path: imagePath,
   });
 
   if (error) {
-    // Rollback image upload if DB failed
     if (imagePath) await supabase.storage.from(IMAGE_BUCKET).remove([imagePath]);
     return { error: error.message };
   }
 
+  if (createdId) {
+    const { data: newProduct } = await supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category:categories(slug)').eq('id', createdId).single();
+    if (newProduct) {
+      void indexProduct({
+        id: newProduct.id, slug: newProduct.slug, name_fr: newProduct.name_fr, name_ar: newProduct.name_ar,
+        description_fr: newProduct.description_fr, description_ar: newProduct.description_ar,
+        // Supabase returns joined tables as arrays. Handle the array here.
+        category_slug: (newProduct.category as { slug: string }[] | null)?.[0]?.slug ?? '',
+        price: newProduct.price, sale_price: newProduct.sale_price, is_active: true
+      });
+    }
+  }
+
+  void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
   return { success: true };
 }
@@ -7660,13 +7789,7 @@ export async function updateProductAction(_prev: ProductFormState, formData: For
   const { data } = parsed;
 
   const supabase = createSupabaseServiceRoleClient();
-  const { error: updateError } = await supabase.from('products').update({
-    slug: data.slug, name_fr: data.name_fr, name_ar: data.name_ar,
-    description_fr: data.description_fr, description_ar: data.description_ar,
-    price: data.price, sale_price: data.sale_price, category_id: data.category_id,
-    is_new: data.is_new, is_best_seller: data.is_best_seller,
-  }).eq('id', id);
-
+  const { error: updateError } = await supabase.from('products').update({ slug: data.slug, name_fr: data.name_fr, name_ar: data.name_ar, description_fr: data.description_fr, description_ar: data.description_ar, price: data.price, sale_price: data.sale_price, category_id: data.category_id, is_new: data.is_new, is_best_seller: data.is_best_seller }).eq('id', id);
   if (updateError) return { error: updateError.message };
 
   const imageFile = formData.get('image');
@@ -7682,6 +7805,18 @@ export async function updateProductAction(_prev: ProductFormState, formData: For
     }
   }
 
+  const { data: updatedProduct } = await supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category:categories(slug)').eq('id', id).single();
+  if (updatedProduct) {
+    void indexProduct({
+      id: updatedProduct.id, slug: updatedProduct.slug, name_fr: updatedProduct.name_fr, name_ar: updatedProduct.name_ar,
+      description_fr: updatedProduct.description_fr, description_ar: updatedProduct.description_ar,
+      // Supabase returns joined tables as arrays. Handle the array here.
+      category_slug: (updatedProduct.category as { slug: string }[] | null)?.[0]?.slug ?? '',
+      price: updatedProduct.price, sale_price: updatedProduct.sale_price, is_active: true
+    });
+  }
+
+  void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
   return { success: true };
 }
@@ -7691,10 +7826,11 @@ export async function deleteProductAction(productId: string): Promise<ProductFor
   if (!z.string().uuid().safeParse(productId).success) return { error: 'invalid id' };
   const supabase = createSupabaseServiceRoleClient();
   
-  // Soft delete
   const { error: deleteError } = await supabase.from('products').update({ is_active: false }).eq('id', productId);
   if (deleteError) return { error: deleteError.message };
 
+  void removeProductFromIndex(productId);
+  void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
   return { success: true };
 }
@@ -8150,10 +8286,12 @@ export async function createOrderAction(_prev: CheckoutState, formData: FormData
   const parsed = checkoutSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const h = await headers(); const ip = ipFromHeaders(h); const phone = parsed.data.phone.replace(/[\s-]/g, "").replace(/^\+213/, "0");
-  const rlIp = await checkAndConsumeRateLimit("login" as unknown as "login", `checkout_ip:${ip}`);
+  
+  const rlIp = await checkAndConsumeRateLimit('checkout_ip', `checkout_ip:${ip}`);
   if (!rlIp.ok) return { ok: false, error: "Trop de tentatives. Réessayez." };
-  const rlPhone = await checkAndConsumeRateLimit("register" as unknown as "register", `checkout_phone:${phone}`);
+  const rlPhone = await checkAndConsumeRateLimit('checkout_phone', `checkout_phone:${phone}`);
   if (!rlPhone.ok) return { ok: false, error: "Trop de commandes pour ce numéro." };
+  
   const currentUser = await getCurrentUser();
   const supabase = createSupabaseServiceRoleClient();
   const { data, error } = await supabase.rpc("create_order_atomic", { p_customer_name: parsed.data.customerName, p_phone: phone, p_wilaya_code: parsed.data.wilayaCode, p_commune: parsed.data.commune, p_address: parsed.data.address, p_delivery_type: parsed.data.deliveryType, p_note: parsed.data.note || null, p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never, p_payment_method: parsed.data.paymentMethod, p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(), p_honeypot: parsed.data.honeypot || null, p_customer_id: currentUser?.id ?? null } as never);
@@ -8469,6 +8607,7 @@ import 'server-only';
 
 import { requireAdmin } from '@/lib/auth/admin';
 import { createSupabaseServerClient, createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import { getOrSetCache, CACHE_KEYS } from '@/lib/cache/redis';
 import type { DeliveryType, OrderStatus } from '@/lib/types';
 import {
   ORDER_STATUSES,
@@ -8497,26 +8636,11 @@ import {
   type ProofQueueItem,
 } from '@/lib/admin/types';
 
-/**
- * Read side of the admin operations screens (Step 7).
- *
- * Every exported async function calls `requireAdmin()` FIRST (defense in depth:
- * pages call it too). Order / payment reads use the RLS-bound client (the
- * `orders_select` / `payments_select` policies already allow admins), so even a
- * bug here cannot read more than RLS allows. Only the metrics RPC and Storage
- * signing use the service-role client, and only after `requireAdmin()`.
- */
-
 const PROOF_BUCKET = 'payment-proofs';
 const ADMIN_TZ = 'Africa/Algiers';
-/** Africa/Algiers is UTC+01:00 all year (Algeria has no DST). */
 const ALGIERS_UTC_OFFSET = '+01:00';
 const PUBLIC_ID_RE = /^RS-[A-Za-z0-9-]{3,40}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-// ---------------------------------------------------------------------------
-// Pure helpers (exported for unit tests)
-// ---------------------------------------------------------------------------
 
 type RawParams = Record<string, string | string[] | undefined>;
 
@@ -8532,12 +8656,6 @@ function validDay(value: string | undefined): string | undefined {
   return d.toISOString().slice(0, 10) === value ? value : undefined;
 }
 
-/**
- * Keeps letters, digits, spaces, "+" and "-" only. That is enough for order
- * references (RS-20261021-AB12CD34), names and phone numbers, and it removes
- * every character that is meaningful inside a PostgREST `or=(...)` filter
- * (comma, parentheses, dots, quotes, `%`, `*`, `_`).
- */
 export function sanitizeOrderSearch(input: string): string {
   return input
     .normalize('NFKC')
@@ -8577,7 +8695,6 @@ export function parseOrderFilters(raw: RawParams): OrderFilters {
   };
 }
 
-/** Africa/Algiers calendar days (inclusive) -> UTC instants [gte, lt). */
 export function algiersDayRange(from?: string, to?: string): { gte?: string; lt?: string } {
   const range: { gte?: string; lt?: string } = {};
   if (from !== undefined) {
@@ -8598,7 +8715,6 @@ export function proofKindFromPath(path: string): ProofKind {
   return 'unknown';
 }
 
-/** A proof must live in `<order id>/...` — the same rule the database enforces on approval. */
 export function isProofPathForOrder(path: string, orderId: string): boolean {
   return path.startsWith(`${orderId}/`) && !path.includes('..');
 }
@@ -8623,7 +8739,6 @@ function readString(source: Record<string, unknown>, key: string): string {
   return value;
 }
 
-/** Validates the jsonb returned by `admin_dashboard_metrics()` — never trust shapes across the wire. */
 export function parseDashboardMetrics(raw: unknown): DashboardMetrics {
   if (!isRecord(raw)) throw new Error('Invalid metrics payload: not an object');
 
@@ -8671,117 +8786,16 @@ export function parseDashboardMetrics(raw: unknown): DashboardMetrics {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Database row shapes (what PostgREST returns for the selects below)
-// ---------------------------------------------------------------------------
+type DbPaymentEmbed = { id: string; method: PaymentMethod; status: PaymentStatus; proof_path: string | null; created_at: string; };
+type DbOrderListRow = { id: string; public_id: string; customer_name: string; phone: string; wilaya_code: number; wilaya_name_fr: string; delivery_type: DeliveryType; total: number; status: OrderStatus; created_at: string; payments: DbPaymentEmbed[] | null; };
+type DbItemRow = { id: string; product_name_fr: string; product_name_ar: string; size: string; color_name_fr: string; color_name_ar: string; unit_price: number; quantity: number; line_total: number; created_at: string; };
+type DbPaymentRow = { id: string; method: PaymentMethod; status: PaymentStatus; amount: number; external_ref: string | null; proof_path: string | null; verified_at: string | null; reject_reason: string | null; created_at: string; };
+type DbHistoryRow = { id: string; from_status: OrderStatus | null; to_status: OrderStatus; note: string | null; changed_by: string | null; created_at: string; };
+type DbOrderDetailRow = { id: string; public_id: string; customer_name: string; phone: string; wilaya_code: number; wilaya_name_fr: string; wilaya_name_ar: string; commune: string; address: string; delivery_type: DeliveryType; note: string | null; subtotal: number; shipping: number; total: number; status: OrderStatus; carrier: string | null; tracking_number: string | null; shipped_at: string | null; delivered_at: string | null; created_at: string; items: DbItemRow[] | null; payments: DbPaymentRow[] | null; history: DbHistoryRow[] | null; };
+type DbProfileRow = { id: string; email: string | null; full_name: string | null; };
+type DbQueueRow = { id: string; order_id: string; status: PaymentStatus; amount: number; proof_path: string | null; reject_reason: string | null; verified_at: string | null; updated_at: string; order: { public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; status: OrderStatus; } | null; };
 
-type DbPaymentEmbed = {
-  id: string;
-  method: PaymentMethod;
-  status: PaymentStatus;
-  proof_path: string | null;
-  created_at: string;
-};
-
-type DbOrderListRow = {
-  id: string;
-  public_id: string;
-  customer_name: string;
-  phone: string;
-  wilaya_code: number;
-  wilaya_name_fr: string;
-  delivery_type: DeliveryType;
-  total: number;
-  status: OrderStatus;
-  created_at: string;
-  payments: DbPaymentEmbed[] | null;
-};
-
-type DbItemRow = {
-  id: string;
-  product_name_fr: string;
-  product_name_ar: string;
-  size: string;
-  color_name_fr: string;
-  color_name_ar: string;
-  unit_price: number;
-  quantity: number;
-  line_total: number;
-  created_at: string;
-};
-
-type DbPaymentRow = {
-  id: string;
-  method: PaymentMethod;
-  status: PaymentStatus;
-  amount: number;
-  external_ref: string | null;
-  proof_path: string | null;
-  verified_at: string | null;
-  reject_reason: string | null;
-  created_at: string;
-};
-
-type DbHistoryRow = {
-  id: string;
-  from_status: OrderStatus | null;
-  to_status: OrderStatus;
-  note: string | null;
-  changed_by: string | null;
-  created_at: string;
-};
-
-type DbOrderDetailRow = {
-  id: string;
-  public_id: string;
-  customer_name: string;
-  phone: string;
-  wilaya_code: number;
-  wilaya_name_fr: string;
-  wilaya_name_ar: string;
-  commune: string;
-  address: string;
-  delivery_type: DeliveryType;
-  note: string | null;
-  subtotal: number;
-  shipping: number;
-  total: number;
-  status: OrderStatus;
-  carrier: string | null;
-  tracking_number: string | null;
-  shipped_at: string | null;
-  delivered_at: string | null;
-  created_at: string;
-  items: DbItemRow[] | null;
-  payments: DbPaymentRow[] | null;
-  history: DbHistoryRow[] | null;
-};
-
-type DbProfileRow = { id: string; email: string | null; full_name: string | null };
-
-type DbQueueRow = {
-  id: string;
-  order_id: string;
-  status: PaymentStatus;
-  amount: number;
-  proof_path: string | null;
-  reject_reason: string | null;
-  verified_at: string | null;
-  updated_at: string;
-  order: {
-    public_id: string;
-    customer_name: string;
-    phone: string;
-    wilaya_name_fr: string;
-    status: OrderStatus;
-  } | null;
-};
-
-// ---------------------------------------------------------------------------
-// Signed proof URLs
-// ---------------------------------------------------------------------------
-
-type ProofRequest = { key: string; orderId: string; path: string };
+type ProofRequest = { key: string; orderId: string; path: string; };
 
 async function signProofLinks(requests: readonly ProofRequest[]): Promise<Map<string, ProofLink>> {
   const links = new Map<string, ProofLink>();
@@ -8797,12 +8811,7 @@ async function signProofLinks(requests: readonly ProofRequest[]): Promise<Map<st
   if (signable.length === 0) return links;
 
   const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.storage
-    .from(PROOF_BUCKET)
-    .createSignedUrls(
-      signable.map((r) => r.path),
-      PROOF_URL_TTL_SECONDS,
-    );
+  const { data, error } = await supabase.storage.from(PROOF_BUCKET).createSignedUrls(signable.map((r) => r.path), PROOF_URL_TTL_SECONDS);
 
   const urlByPath = new Map<string, string>();
   if (!error && data) {
@@ -8813,21 +8822,12 @@ async function signProofLinks(requests: readonly ProofRequest[]): Promise<Map<st
 
   for (const req of signable) {
     const url = urlByPath.get(req.path) ?? null;
-    links.set(req.key, {
-      url,
-      kind: proofKindFromPath(req.path),
-      error: url === null ? 'sign_failed' : null,
-    });
+    links.set(req.key, { url, kind: proofKindFromPath(req.path), error: url === null ? 'sign_failed' : null });
   }
   return links;
 }
 
-// ---------------------------------------------------------------------------
-// Orders list
-// ---------------------------------------------------------------------------
-
-const LIST_COLUMNS =
-  'id, public_id, customer_name, phone, wilaya_code, wilaya_name_fr, delivery_type, total, status, created_at';
+const LIST_COLUMNS = 'id, public_id, customer_name, phone, wilaya_code, wilaya_name_fr, delivery_type, total, status, created_at';
 const PAYMENT_EMBED_COLUMNS = 'id, method, status, proof_path, created_at';
 
 function latestPayment(payments: DbPaymentEmbed[] | null): DbPaymentEmbed | null {
@@ -8838,19 +8838,8 @@ function latestPayment(payments: DbPaymentEmbed[] | null): DbPaymentEmbed | null
 function mapListRow(row: DbOrderListRow): AdminOrderListRow {
   const payment = latestPayment(row.payments);
   return {
-    id: row.id,
-    publicId: row.public_id,
-    customerName: row.customer_name,
-    phone: row.phone,
-    wilayaCode: row.wilaya_code,
-    wilayaName: row.wilaya_name_fr,
-    deliveryType: row.delivery_type,
-    total: row.total,
-    status: row.status,
-    createdAt: row.created_at,
-    paymentMethod: payment?.method ?? null,
-    paymentStatus: payment?.status ?? null,
-    hasProof: payment?.proof_path != null,
+    id: row.id, publicId: row.public_id, customerName: row.customer_name, phone: row.phone, wilayaCode: row.wilaya_code, wilayaName: row.wilaya_name_fr, deliveryType: row.delivery_type, total: row.total, status: row.status, createdAt: row.created_at,
+    paymentMethod: payment?.method ?? null, paymentStatus: payment?.status ?? null, hasProof: payment?.proof_path != null,
   };
 }
 
@@ -8859,9 +8848,7 @@ export async function listAdminOrders(filters: OrderFilters): Promise<AdminOrder
   const supabase = await createSupabaseServerClient();
 
   const filtersPayment = filters.paymentMethod !== undefined || filters.paymentStatus !== undefined;
-  const select = filtersPayment
-    ? `${LIST_COLUMNS}, payments!inner(${PAYMENT_EMBED_COLUMNS})`
-    : `${LIST_COLUMNS}, payments(${PAYMENT_EMBED_COLUMNS})`;
+  const select = filtersPayment ? `${LIST_COLUMNS}, payments!inner(${PAYMENT_EMBED_COLUMNS})` : `${LIST_COLUMNS}, payments(${PAYMENT_EMBED_COLUMNS})`;
 
   let query = supabase.from('orders').select(select, { count: 'exact' });
 
@@ -8885,13 +8872,9 @@ export async function listAdminOrders(filters: OrderFilters): Promise<AdminOrder
   const fromIndex = (filters.page - 1) * ORDERS_PAGE_SIZE;
   const toIndex = fromIndex + ORDERS_PAGE_SIZE - 1;
 
-  const { data, error, count } = await query
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .range(fromIndex, toIndex);
+  const { data, error, count } = await query.order('created_at', { ascending: false }).order('id', { ascending: false }).range(fromIndex, toIndex);
 
   if (error) {
-    // A page number past the end of the result set: fall back to the first page.
     if (error.code === 'PGRST103' && filters.page > 1) {
       return listAdminOrders({ ...filters, page: 1 });
     }
@@ -8900,18 +8883,8 @@ export async function listAdminOrders(filters: OrderFilters): Promise<AdminOrder
 
   const total = count ?? 0;
   const rows = (data as unknown as DbOrderListRow[]).map(mapListRow);
-  return {
-    rows,
-    total,
-    page: filters.page,
-    pageSize: ORDERS_PAGE_SIZE,
-    pageCount: Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE)),
-  };
+  return { rows, total, page: filters.page, pageSize: ORDERS_PAGE_SIZE, pageCount: Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE)) };
 }
-
-// ---------------------------------------------------------------------------
-// Order detail
-// ---------------------------------------------------------------------------
 
 const DETAIL_SELECT = [
   'id, public_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address,',
@@ -8923,32 +8896,11 @@ const DETAIL_SELECT = [
 ].join(' ');
 
 function mapItem(row: DbItemRow): AdminOrderItem {
-  return {
-    id: row.id,
-    productNameFr: row.product_name_fr,
-    productNameAr: row.product_name_ar,
-    size: row.size,
-    colorNameFr: row.color_name_fr,
-    colorNameAr: row.color_name_ar,
-    unitPrice: row.unit_price,
-    quantity: row.quantity,
-    lineTotal: row.line_total,
-  };
+  return { id: row.id, productNameFr: row.product_name_fr, productNameAr: row.product_name_ar, size: row.size, colorNameFr: row.color_name_fr, colorNameAr: row.color_name_ar, unitPrice: row.unit_price, quantity: row.quantity, lineTotal: row.line_total };
 }
 
 function mapPayment(row: DbPaymentRow, proof: ProofLink | null): AdminPayment {
-  return {
-    id: row.id,
-    method: row.method,
-    status: row.status,
-    amount: row.amount,
-    externalRef: row.external_ref,
-    proofPath: row.proof_path,
-    proof,
-    verifiedAt: row.verified_at,
-    rejectReason: row.reject_reason,
-    createdAt: row.created_at,
-  };
+  return { id: row.id, method: row.method, status: row.status, amount: row.amount, externalRef: row.external_ref, proofPath: row.proof_path, proof, verifiedAt: row.verified_at, rejectReason: row.reject_reason, createdAt: row.created_at };
 }
 
 export async function getAdminOrder(publicId: string): Promise<AdminOrderDetail | null> {
@@ -8956,11 +8908,7 @@ export async function getAdminOrder(publicId: string): Promise<AdminOrderDetail 
   if (!PUBLIC_ID_RE.test(publicId)) return null;
 
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase
-    .from('orders')
-    .select(DETAIL_SELECT)
-    .eq('public_id', publicId)
-    .maybeSingle();
+  const { data, error } = await supabase.from('orders').select(DETAIL_SELECT).eq('public_id', publicId).maybeSingle();
   if (error) throw error;
   if (!data) return null;
 
@@ -8969,14 +8917,10 @@ export async function getAdminOrder(publicId: string): Promise<AdminOrderDetail 
   const historyRows = [...(row.history ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
   const itemRows = [...(row.items ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
-  // Admin names for the history timeline (one extra query, RLS lets admins read profiles).
   const actorIds = [...new Set(historyRows.map((h) => h.changed_by).filter((id): id is string => id !== null))];
   const actorLabels = new Map<string, string>();
   if (actorIds.length > 0) {
-    const { data: profiles, error: profilesError } = await supabase
-      .from('profiles')
-      .select('id, email, full_name')
-      .in('id', actorIds);
+    const { data: profiles, error: profilesError } = await supabase.from('profiles').select('id, email, full_name').in('id', actorIds);
     if (profilesError) throw profilesError;
     for (const p of profiles as unknown as DbProfileRow[]) {
       const name = p.full_name?.trim();
@@ -8984,90 +8928,35 @@ export async function getAdminOrder(publicId: string): Promise<AdminOrderDetail 
     }
   }
 
-  const proofRequests: ProofRequest[] = paymentRows
-    .filter((p) => p.proof_path !== null)
-    .map((p) => ({ key: p.id, orderId: row.id, path: p.proof_path as string }));
+  const proofRequests: ProofRequest[] = paymentRows.filter((p) => p.proof_path !== null).map((p) => ({ key: p.id, orderId: row.id, path: p.proof_path as string }));
   const proofLinks = await signProofLinks(proofRequests);
 
   const payments = paymentRows.map((p) => mapPayment(p, proofLinks.get(p.id) ?? null));
-  const history: AdminHistoryEntry[] = historyRows.map((h) => ({
-    id: h.id,
-    fromStatus: h.from_status,
-    toStatus: h.to_status,
-    note: h.note,
-    createdAt: h.created_at,
-    changedByLabel: h.changed_by === null ? null : (actorLabels.get(h.changed_by) ?? 'Administrateur'),
-  }));
+  const history: AdminHistoryEntry[] = historyRows.map((h) => ({ id: h.id, fromStatus: h.from_status, toStatus: h.to_status, note: h.note, createdAt: h.created_at, changedByLabel: h.changed_by === null ? null : (actorLabels.get(h.changed_by) ?? 'Administrateur') }));
 
   return {
-    id: row.id,
-    publicId: row.public_id,
-    customerName: row.customer_name,
-    phone: row.phone,
-    wilayaCode: row.wilaya_code,
-    wilayaNameFr: row.wilaya_name_fr,
-    wilayaNameAr: row.wilaya_name_ar,
-    commune: row.commune,
-    address: row.address,
-    deliveryType: row.delivery_type,
-    note: row.note,
-    subtotal: row.subtotal,
-    shipping: row.shipping,
-    total: row.total,
-    status: row.status,
-    carrier: row.carrier,
-    trackingNumber: row.tracking_number,
-    shippedAt: row.shipped_at,
-    deliveredAt: row.delivered_at,
-    createdAt: row.created_at,
-    items: itemRows.map(mapItem),
-    payments,
-    payment: payments[0] ?? null,
-    history,
+    id: row.id, publicId: row.public_id, customerName: row.customer_name, phone: row.phone, wilayaCode: row.wilaya_code, wilayaNameFr: row.wilaya_name_fr, wilayaNameAr: row.wilaya_name_ar, commune: row.commune, address: row.address, deliveryType: row.delivery_type, note: row.note, subtotal: row.subtotal, shipping: row.shipping, total: row.total, status: row.status, carrier: row.carrier, trackingNumber: row.tracking_number, shippedAt: row.shipped_at, deliveredAt: row.delivered_at, createdAt: row.created_at, items: itemRows.map(mapItem), payments, payment: payments[0] ?? null, history,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Dashboard
-// ---------------------------------------------------------------------------
 
 export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   await requireAdmin();
-  const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.rpc('admin_dashboard_metrics', {
-    p_tz: ADMIN_TZ,
-    p_low_stock: LOW_STOCK_THRESHOLD,
+  return getOrSetCache(CACHE_KEYS.dashboardMetrics, 30, async () => {
+    const supabase = createSupabaseServiceRoleClient();
+    const { data, error } = await supabase.rpc('admin_dashboard_metrics', {
+      p_tz: ADMIN_TZ,
+      p_low_stock: LOW_STOCK_THRESHOLD,
+    });
+    if (error) throw error;
+    return parseDashboardMetrics(data);
   });
-  if (error) throw error;
-  return parseDashboardMetrics(data);
 }
 
-// ---------------------------------------------------------------------------
-// BaridiMob verification queue
-// ---------------------------------------------------------------------------
-
-const QUEUE_SELECT =
-  'id, order_id, status, amount, proof_path, reject_reason, verified_at, updated_at, order:orders!inner(public_id, customer_name, phone, wilaya_name_fr, status)';
+const QUEUE_SELECT = 'id, order_id, status, amount, proof_path, reject_reason, verified_at, updated_at, order:orders!inner(public_id, customer_name, phone, wilaya_name_fr, status)';
 
 function mapQueueRow(row: DbQueueRow, proof: ProofLink | null): ProofQueueItem | null {
   if (!row.order) return null;
-  return {
-    paymentId: row.id,
-    orderId: row.order_id,
-    publicId: row.order.public_id,
-    customerName: row.order.customer_name,
-    phone: row.order.phone,
-    wilayaName: row.order.wilaya_name_fr,
-    orderStatus: row.order.status,
-    amount: row.amount,
-    status: row.status,
-    proofPath: row.proof_path,
-    proof,
-    rejectReason: row.reject_reason,
-    // Last activity on the payment row: the proof upload time once a proof exists.
-    uploadedAt: row.updated_at,
-    reviewedAt: row.verified_at,
-  };
+  return { paymentId: row.id, orderId: row.order_id, publicId: row.order.public_id, customerName: row.order.customer_name, phone: row.order.phone, wilayaName: row.order.wilaya_name_fr, orderStatus: row.order.status, amount: row.amount, status: row.status, proofPath: row.proof_path, proof, rejectReason: row.reject_reason, uploadedAt: row.updated_at, reviewedAt: row.verified_at };
 }
 
 export async function listProofQueue(): Promise<ProofQueue> {
@@ -9075,30 +8964,9 @@ export async function listProofQueue(): Promise<ProofQueue> {
   const supabase = await createSupabaseServerClient();
 
   const [toVerifyRes, awaitingRes, rejectedRes] = await Promise.all([
-    supabase
-      .from('payments')
-      .select(QUEUE_SELECT)
-      .eq('method', 'manual_baridimob')
-      .eq('status', 'awaiting_verification')
-      .not('proof_path', 'is', null)
-      .order('updated_at', { ascending: true })
-      .limit(100),
-    supabase
-      .from('payments')
-      .select(QUEUE_SELECT)
-      .eq('method', 'manual_baridimob')
-      .eq('status', 'awaiting_verification')
-      .is('proof_path', null)
-      .order('created_at', { ascending: true })
-      .limit(100),
-    supabase
-      .from('payments')
-      .select(QUEUE_SELECT)
-      .eq('method', 'manual_baridimob')
-      .eq('status', 'failed')
-      .not('reject_reason', 'is', null)
-      .order('verified_at', { ascending: false })
-      .limit(20),
+    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'awaiting_verification').not('proof_path', 'is', null).order('updated_at', { ascending: true }).limit(100),
+    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'awaiting_verification').is('proof_path', null).order('created_at', { ascending: true }).limit(100),
+    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'failed').not('reject_reason', 'is', null).order('verified_at', { ascending: false }).limit(20),
   ]);
 
   if (toVerifyRes.error) throw toVerifyRes.error;
@@ -9109,22 +8977,12 @@ export async function listProofQueue(): Promise<ProofQueue> {
   const awaitingRows = awaitingRes.data as unknown as DbQueueRow[];
   const rejectedRows = rejectedRes.data as unknown as DbQueueRow[];
 
-  const proofLinks = await signProofLinks(
-    toVerifyRows
-      .filter((r) => r.proof_path !== null)
-      .map((r) => ({ key: r.id, orderId: r.order_id, path: r.proof_path as string })),
-  );
+  const proofLinks = await signProofLinks(toVerifyRows.filter((r) => r.proof_path !== null).map((r) => ({ key: r.id, orderId: r.order_id, path: r.proof_path as string })));
 
   const toItems = (rows: DbQueueRow[], withProof: boolean): ProofQueueItem[] =>
-    rows
-      .map((r) => mapQueueRow(r, withProof ? (proofLinks.get(r.id) ?? null) : null))
-      .filter((item): item is ProofQueueItem => item !== null);
+    rows.map((r) => mapQueueRow(r, withProof ? (proofLinks.get(r.id) ?? null) : null)).filter((item): item is ProofQueueItem => item !== null);
 
-  return {
-    toVerify: toItems(toVerifyRows, true),
-    awaitingProof: toItems(awaitingRows, false),
-    rejected: toItems(rejectedRows, false),
-  };
+  return { toVerify: toItems(toVerifyRows, true), awaitingProof: toItems(awaitingRows, false), rejected: toItems(rejectedRows, false) };
 }
 
 
@@ -9650,7 +9508,7 @@ FILE: lib/auth/rate-limit.ts
 import 'server-only';
 import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
 
-export type RateLimitBucket = 'login' | 'register' | 'otp_request' | 'otp_verify';
+export type RateLimitBucket = 'login' | 'register' | 'otp_request' | 'otp_verify' | 'checkout_ip' | 'checkout_phone' | 'client_error';
 export type RateLimitResult = { ok: true; remaining: number } | { ok: false; retryAfterSeconds: number };
 
 const WINDOWS: Record<RateLimitBucket, { max: number; windowSec: number }> = {
@@ -9658,6 +9516,9 @@ const WINDOWS: Record<RateLimitBucket, { max: number; windowSec: number }> = {
   register: { max: 5, windowSec: 60 * 60 },
   otp_request: { max: 3, windowSec: 10 * 60 },
   otp_verify: { max: 8, windowSec: 10 * 60 },
+  checkout_ip: { max: 20, windowSec: 15 * 60 },
+  checkout_phone: { max: 5, windowSec: 60 * 60 },
+  client_error: { max: 30, windowSec: 10 * 60 },
 };
 
 export async function checkAndConsumeRateLimit(bucket: RateLimitBucket, identifier: string): Promise<RateLimitResult> {
@@ -9792,28 +9653,61 @@ FILE: lib/cache/redis.ts
 ================================================
 import 'server-only';
 import Redis from 'ioredis';
+import { logger } from '@/lib/observability/logger';
 
+const PREFIX = 'rs:v1:';
+const BREAKER_MS = 30_000;
 let client: Redis | null = null;
-export function getRedis(): Redis {
-  if (!client) client = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+let breakerUntil = 0;
+const inflight = new Map<string, Promise<unknown>>();
+
+// Fix: Export both keys to satisfy imports in admin pages
+export const CACHE_KEYS = {
+  adminDashboard: 'admin:dashboard:metrics',
+  dashboardMetrics: 'admin:dashboard:metrics'
+} as const;
+
+function trip(reason: string): void { breakerUntil = Date.now() + BREAKER_MS; logger.warn(reason, { area: 'cache' }); }
+
+export function getRedis(): Redis | null {
+  const url = process.env.REDIS_URL?.trim();
+  if (!url || Date.now() < breakerUntil) return null;
+  if (client && client.status === 'end') client = null;
+  if (!client) {
+    client = new Redis(url, { lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1_000, commandTimeout: 500, retryStrategy: (times) => (times > 3 ? null : Math.min(times * 200, 1_000)) });
+    client.on('error', (err: Error) => trip(err.message));
+  }
   return client;
 }
-
+async function ready(): Promise<Redis | null> {
+  const c = getRedis();
+  if (!c) return null;
+  if (c.status === 'wait') {
+    try { await c.connect(); } catch (err) { trip(err instanceof Error ? err.message : 'connect failed'); return null; }
+  }
+  return c.status === 'ready' ? c : null;
+}
 export async function getOrSetCache<T>(key: string, ttlSeconds: number, compute: () => Promise<T>): Promise<T> {
-  const redis = getRedis();
-  try {
-    const cached = await redis.get(key);
-    if (cached) return JSON.parse(cached) as T;
-  } catch (err) {
-    console.error('[cache] read failed, falling through to DB:', err);
+  const fullKey = PREFIX + key;
+  const redis = await ready();
+  if (redis) {
+    try { const hit = await redis.get(fullKey); if (hit !== null) { try { const parsed = JSON.parse(hit) as T; if (parsed !== null && parsed !== undefined) return parsed; } catch { /* fall through */ } } } catch (err) { trip(err instanceof Error ? err.message : 'get failed'); }
   }
-  const fresh = await compute();
-  try {
-    await redis.set(key, JSON.stringify(fresh), 'EX', ttlSeconds);
-  } catch (err) {
-    console.error('[cache] write failed (non-fatal):', err);
-  }
-  return fresh;
+  const existing = inflight.get(fullKey) as Promise<T> | undefined;
+  if (existing) return existing;
+  const pending = (async () => {
+    const fresh = await compute();
+    if (fresh !== null && fresh !== undefined) {
+      const writer = await ready();
+      if (writer) { try { await writer.set(fullKey, JSON.stringify(fresh), 'EX', ttlSeconds); } catch (err) { trip(err instanceof Error ? err.message : 'set failed'); } }
+    }
+    return fresh;
+  })().finally(() => inflight.delete(fullKey));
+  inflight.set(fullKey, pending);
+  return pending;
+}
+export async function invalidateCache(...keys: string[]): Promise<void> {
+  try { const redis = await ready(); if (redis && keys.length > 0) await redis.del(...keys.map((k) => PREFIX + k)); } catch (err) { trip(err instanceof Error ? err.message : 'del failed'); }
 }
 
 
@@ -9950,6 +9844,166 @@ export async function listActiveWilayas(): Promise<WilayaOption[]> {
   const { data, error } = await supabase.from('wilayas').select('code, name_fr, name_ar').eq('is_active', true).order('code', { ascending: true });
   if (error) throw error;
   return (data as { code: number; name_fr: string; name_ar: string }[]).map((w) => ({ code: w.code, nameFr: w.name_fr, nameAr: w.name_ar }));
+}
+
+
+
+================================================
+FILE: lib/observability/logger.ts
+================================================
+import 'server-only';
+import { after } from 'next/server';
+import { forwardEvent, isTransportConfigured, type TransportEvent } from '@/lib/observability/transport';
+
+type Level = 'debug' | 'info' | 'warn' | 'error';
+
+export type ErrorContext = {
+  path?: string;
+  digest?: string;
+  userId?: string;
+  area?: string;
+  severity?: 'error' | 'critical';
+  error?: unknown;
+  extra?: Record<string, unknown>;
+};
+
+const SENSITIVE_KEY = /pass(word)?|secret|token|authorization|cookie|api[-_]?key|signature|phone|email|address|otp|code_hash|proof|card/i;
+const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
+const PHONE_RE = /(?:\+?213|\b0)[5-7]\d{8}\b/g;
+
+export function scrub(value: unknown, depth = 0): unknown {
+  if (depth > 4) return '[truncated]';
+  if (typeof value === 'string') return value.length > 500 ? `${value.slice(0, 500)}…` : value;
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.slice(0, 20).map((v) => scrub(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = SENSITIVE_KEY.test(k) ? '[redacted]' : scrub(v, depth + 1);
+  }
+  return out;
+}
+
+function redactText(s: string): string {
+  return s.replace(EMAIL_RE, '[email]').replace(PHONE_RE, '[phone]').slice(0, 500);
+}
+
+export type NormalizedError = { name: string; message: string; stack?: string; digest?: string };
+
+export function normalizeError(err: unknown): NormalizedError {
+  if (err instanceof Error) {
+    return { name: err.name, message: redactText(err.message), stack: err.stack ? redactText(err.stack.split('\n').slice(0, 25).join('\n')).slice(0, 4000) : undefined, digest: (err as { digest?: string }).digest };
+  }
+  if (typeof err === 'string') return { name: 'NonError', message: redactText(err) };
+  try { return { name: 'NonError', message: redactText(JSON.stringify(err) ?? String(err)) }; } catch { return { name: 'NonError', message: 'unserializable error value' }; }
+}
+
+function normalizeInput(msg: unknown): string {
+  if (msg instanceof Error) return msg.message;
+  if (typeof msg === 'string') return msg;
+  try { return JSON.stringify(msg); } catch { return String(msg); }
+}
+
+function emit(level: Level, msg: unknown, ctx?: ErrorContext): void {
+  if (level === 'debug' && process.env.NODE_ENV === 'production') return;
+  const normalizedMsg = redactText(normalizeInput(msg));
+  const line = JSON.stringify({ ts: new Date().toISOString(), level, msg: normalizedMsg, env: process.env.VERCEL_ENV ?? process.env.NODE_ENV, release: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7), ...(ctx ? { ctx: scrub(ctx) } : {}) });
+  if (level === 'error') console.error(line);
+  else if (level === 'warn') console.warn(line);
+  else console.log(line);
+}
+
+export const logger = {
+  debug: (msg: unknown, ctx?: ErrorContext) => emit('debug', msg, ctx),
+  info: (msg: unknown, ctx?: ErrorContext) => emit('info', msg, ctx),
+  warn: (msg: unknown, ctx?: ErrorContext) => emit('warn', msg, ctx),
+  error: (msg: unknown, ctx?: ErrorContext) => emit('error', msg, ctx),
+};
+
+export function runAfterResponse(task: () => Promise<void>): void {
+  const safe = () => task().catch(() => undefined);
+  try { after(safe); } catch { void safe(); }
+}
+
+export function captureException(err: unknown, context: ErrorContext = {}): void {
+  const { severity = 'error', ...rest } = context;
+  const normalized = normalizeError(err);
+  emit('error', normalized.message, { severity, error: normalized, ...rest });
+  if (!isTransportConfigured()) return;
+  const event: TransportEvent = { ...normalized, severity, ctx: scrub(rest) };
+  runAfterResponse(() => forwardEvent(event));
+}
+
+
+
+================================================
+FILE: lib/observability/transport.ts
+================================================
+import 'server-only';
+
+export type TransportEvent = {
+  name: string;
+  message: string;
+  stack?: string;
+  digest?: string;
+  severity: 'error' | 'critical';
+  ctx?: unknown;
+};
+
+const DEDUPE_MS = 5 * 60_000;
+const recent = new Map<string, number>();
+
+export function isTransportConfigured(): boolean {
+  return Boolean(process.env.SENTRY_DSN?.trim() || process.env.ALERT_WEBHOOK_URL?.trim());
+}
+
+function parseDsn(dsn: string): { key: string; origin: string; projectId: string } | null {
+  try {
+    const u = new URL(dsn);
+    const projectId = u.pathname.replace(/^\//, '');
+    if (!u.username || !projectId) return null;
+    return { key: u.username, origin: `${u.protocol}//${u.host}`, projectId };
+  } catch {
+    return null;
+  }
+}
+
+async function sendSentry(ev: TransportEvent): Promise<void> {
+  const dsn = process.env.SENTRY_DSN?.trim();
+  const parsed = dsn ? parseDsn(dsn) : null;
+  if (!parsed) return;
+
+  const eventId = crypto.randomUUID().replace(/-/g, '');
+  const event = {
+    event_id: eventId, timestamp: Date.now() / 1000, platform: 'node', level: ev.severity === 'critical' ? 'fatal' : 'error', environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? 'unknown', release: process.env.VERCEL_GIT_COMMIT_SHA, server_name: 'radiastore', exception: { values: [{ type: ev.name, value: ev.message }] }, extra: { stack: ev.stack, digest: ev.digest, ctx: ev.ctx },
+  };
+  const body = [JSON.stringify({ event_id: eventId, sent_at: new Date().toISOString() }), JSON.stringify({ type: 'event' }), JSON.stringify(event)].join('\n');
+
+  await fetch(`${parsed.origin}/api/${parsed.projectId}/envelope/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-sentry-envelope', 'X-Sentry-Auth': `Sentry sentry_version=7, sentry_client=radiastore-lite/1.0, sentry_key=${parsed.key}` },
+    body,
+    signal: AbortSignal.timeout(3000),
+  });
+}
+
+async function sendWebhook(ev: TransportEvent): Promise<void> {
+  const url = process.env.ALERT_WEBHOOK_URL?.trim();
+  if (!url || ev.severity !== 'critical') return;
+  const text = `🚨 [RadiaStore ${process.env.VERCEL_ENV ?? process.env.NODE_ENV}] ${ev.name}: ${ev.message}`.slice(0, 1500);
+  await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, content: text }), signal: AbortSignal.timeout(3000) });
+}
+
+export async function forwardEvent(ev: TransportEvent): Promise<void> {
+  const fingerprint = `${ev.name}:${ev.message.slice(0, 120)}`;
+  const now = Date.now();
+  const last = recent.get(fingerprint);
+  if (last !== undefined && now - last < DEDUPE_MS) return;
+  recent.set(fingerprint, now);
+  if (recent.size > 200) {
+    const oldest = recent.keys().next().value;
+    if (oldest !== undefined) recent.delete(oldest);
+  }
+  await Promise.allSettled([sendSentry(ev), sendWebhook(ev)]);
 }
 
 
@@ -10364,6 +10418,7 @@ import { cache } from 'react';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import type { Product, LocalizedString, ProductColor, ProductVariant } from '@/lib/types';
 import { sanitizeSearchTerm, buildSearchOr } from './search';
+import { searchProducts } from '@/lib/search/meilisearch';
 
 const IMAGE_BUCKET = 'product-images';
 function imageUrlFromPath(path: string): string {
@@ -10405,12 +10460,23 @@ export function matchesPriceRange(product: Product, min?: number, max?: number):
   if (max !== undefined && effective > max) return false;
   return true;
 }
+
 export async function listProducts(filters: ProductFilters): Promise<Product[]> {
   const supabase = await createSupabaseServerClient();
   let query = supabase.from('products').select(PRODUCT_SELECT);
   if (filters.category) query = query.eq('category.slug', filters.category);
+
   const term = sanitizeSearchTerm(filters.q || '');
-  if (term) query = query.or(buildSearchOr(term));
+  if (term) {
+    const meiliHits = await searchProducts(term);
+    if (meiliHits !== null) {
+      if (meiliHits.length === 0) return [];
+      query = query.in('id', meiliHits.map((h) => h.id));
+    } else {
+      query = query.or(buildSearchOr(term));
+    }
+  }
+
   if (filters.sort === 'new') query = query.order('is_new', { ascending: false }).order('created_at', { ascending: false });
   else if (filters.sort === 'best') query = query.order('is_best_seller', { ascending: false });
   const { data, error } = await query;
@@ -10423,6 +10489,7 @@ export async function listProducts(filters: ProductFilters): Promise<Product[]> 
   else if (filters.sort === 'desc') products.sort((a, b) => (b.salePrice ?? b.price) - (a.salePrice ?? a.price));
   return products;
 }
+
 export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('slug', slug).maybeSingle();
@@ -10475,10 +10542,7 @@ export async function listAdminProductsPage(filters: AdminProductFilters): Promi
   const { createSupabaseServiceRoleClient } = await import('@/lib/supabase/server');
   const supabase = createSupabaseServiceRoleClient();
 
-  let query = supabase
-    .from('products')
-    .select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)', { count: 'exact' })
-    .eq('is_active', true);
+  let query = supabase.from('products').select('id, slug, name_fr, name_ar, description_fr, description_ar, price, sale_price, category_id, is_new, is_best_seller, images:product_images(path, sort_order)', { count: 'exact' }).eq('is_active', true);
 
   if (filters.q) {
     const term = sanitizeSearchTerm(filters.q);
@@ -10531,8 +10595,13 @@ FILE: lib/search/meilisearch.ts
 import 'server-only';
 import { MeiliSearch } from 'meilisearch';
 
-const client = new MeiliSearch({ host: process.env.MEILISEARCH_URL ?? 'http://localhost:7700', apiKey: process.env.MEILI_MASTER_KEY });
 const INDEX = 'products';
+
+function getClient(): MeiliSearch | null {
+  const host = process.env.MEILISEARCH_URL;
+  if (!host) return null;
+  return new MeiliSearch({ host, apiKey: process.env.MEILI_MASTER_KEY });
+}
 
 export type SearchableProduct = {
   id: string; slug: string; name_fr: string; name_ar: string; description_fr: string; description_ar: string;
@@ -10540,18 +10609,101 @@ export type SearchableProduct = {
 };
 
 export async function indexProduct(doc: SearchableProduct): Promise<void> {
-  await client.index(INDEX).addDocuments([doc], { primaryKey: 'id' });
+  const client = getClient();
+  if (!client) return;
+  try {
+    await client.index(INDEX).addDocuments([doc], { primaryKey: 'id' });
+  } catch (err) {
+    console.error('[search] indexProduct failed:', err);
+  }
 }
+
 export async function removeProductFromIndex(id: string): Promise<void> {
-  await client.index(INDEX).deleteDocument(id);
+  const client = getClient();
+  if (!client) return;
+  try {
+    await client.index(INDEX).deleteDocument(id);
+  } catch (err) {
+    console.error('[search] removeProductFromIndex failed:', err);
+  }
 }
-export async function searchProducts(query: string, limit = 24): Promise<{ id: string; slug: string }[]> {
-  const result = await client.index(INDEX).search(query, {
-    limit,
-    filter: 'is_active = true',
-    attributesToRetrieve: ['id', 'slug'],
-  });
-  return result.hits as { id: string; slug: string }[];
+
+export async function searchProducts(query: string, limit = 24): Promise<{ id: string; slug: string }[] | null> {
+  const client = getClient();
+  if (!client) return null;
+  try {
+    const result = await client.index(INDEX).search(query, {
+      limit,
+      filter: 'is_active = true',
+      attributesToRetrieve: ['id', 'slug'],
+    });
+    return result.hits as { id: string; slug: string }[];
+  } catch (err) {
+    console.error('[search] searchProducts failed, caller should fall back:', err);
+    return null;
+  }
+}
+
+export async function configureIndex(): Promise<void> {
+  const client = getClient();
+  if (!client) throw new Error('MEILISEARCH_URL not set');
+  await client.index(INDEX).updateSearchableAttributes(['name_fr', 'name_ar', 'description_fr', 'description_ar']);
+  await client.index(INDEX).updateFilterableAttributes(['category_slug', 'is_active', 'price']);
+}
+
+
+
+================================================
+FILE: lib/security/headers.ts
+================================================
+import 'server-only';
+
+export function buildSecurityHeaders(nonce: string): { csp: string; headers: Record<string, string> } {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
+  let supabaseOrigin = '';
+  let supabaseWsOrigin = '';
+  try {
+    supabaseOrigin = new URL(supabaseUrl).origin;
+    supabaseWsOrigin = supabaseOrigin.replace(/^http/, 'ws');
+  } catch {
+    // Build-time fallback
+  }
+
+  const csp = [
+    `default-src 'self'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    `style-src 'self' 'unsafe-inline'`,
+    `img-src 'self' blob: data: ${supabaseOrigin} https://images.pexels.com`,
+    `font-src 'self' data:`,
+    `connect-src 'self' ${supabaseOrigin} ${supabaseWsOrigin}`.trim(),
+    `object-src 'none'`,
+    `base-uri 'self'`,
+    `form-action 'self'`,
+    `frame-ancestors 'none'`,
+    `upgrade-insecure-requests`,
+  ].join('; ');
+
+  const headers: Record<string, string> = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+    'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+  };
+
+  return { csp, headers };
+}
+
+
+================================================
+FILE: lib/security/nonce.ts
+================================================
+import 'server-only';
+import { headers } from 'next/headers';
+
+export async function getNonce(): Promise<string | undefined> {
+  const h = await headers();
+  return h.get('x-nonce') ?? undefined;
 }
 
 
