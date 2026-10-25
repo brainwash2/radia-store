@@ -47,7 +47,7 @@ export function AdminDataTable<T>({
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto rounded-md border border-border bg-card shadow-sm">
-        <table className="w-full min-w-[720px] text-left text-sm">
+        <table className="w-full min-w-[720px] text-left text-sm" suppressHydrationWarning>
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id} className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
@@ -84,7 +84,7 @@ export function AdminDataTable<T>({
               table.getRowModel().rows.map((row) => (
                 <tr key={row.id} className="border-b border-border last:border-0 hover:bg-secondary/40">
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="p-3 align-middle">
+                    <td key={cell.id} className="p-3 align-middle" suppressHydrationWarning>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   ))}

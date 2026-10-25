@@ -5,10 +5,26 @@ import { getDashboardMetrics } from '@/lib/admin/orders';
 import { formatDate, formatDateTime } from '@/lib/admin/format';
 import { formatPrice } from '@/lib/format';
 import { ORDER_STATUSES, STATUS_LABELS_FR } from '@/lib/orders/transitions';
+import type { DashboardMetrics } from '@/lib/admin/types';
 
 export default async function AdminDashboardPage() {
   await requireAdminPage();
-  const m = await getDashboardMetrics();
+  
+  let m: DashboardMetrics;
+  try {
+    m = await getDashboardMetrics();
+  } catch (error) {
+    console.error('[admin/dashboard] failed to load metrics:', error);
+    return (
+      <div className="space-y-6">
+        <h1 className="font-serif text-3xl md:text-4xl">Tableau de bord</h1>
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 p-6 text-destructive">
+          <h2 className="font-serif text-xl font-semibold">Erreur de chargement</h2>
+          <p className="mt-2 text-sm">Impossible de récupérer les métriques. Veuillez vérifier vos accès à la base de données ou réessayer plus tard.</p>
+        </div>
+      </div>
+    );
+  }
 
   const maxStatusCount = Math.max(1, ...ORDER_STATUSES.map((s) => m.ordersByStatus[s]));
 
