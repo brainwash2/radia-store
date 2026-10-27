@@ -7,6 +7,7 @@
 - **Storefront:** HMAC `?t=` token confirmation, 69 DB-driven wilayas.
 - **Database:** 26 migrations.
 - **Security:** Strict CSP with nonces, HSTS, X-Frame-Options. Custom structured logger with PII scrubbing (Law 18-05 compliant). Redis circuit breakers for graceful fallback.
+- **Devis:** Documented in `docs/DEVIS.md`, providing a detailed TCO and market valuation.
 
 ## 2. AI Workflow & Tooling
 - **Lead Researcher:** Claude Sonnet 5.5.
@@ -14,7 +15,7 @@
 - **Deployment:** Vercel (staging). Supabase Cloud (production).
 
 ## 3. Where We Are Now (Current Reality)
-- **Steps 0-8:** VERIFIED in production.
+- **Steps 0-9:** VERIFIED in production.
 - **Step 9 (Hardening):** FULLY COMPLETE. CSP, error boundaries, Redis caching, Meilisearch fallback, and rate-limit policies applied.
 - **Status:** 133 unit tests passing. Build successful. Migrations 0023-0026 applied.
 
