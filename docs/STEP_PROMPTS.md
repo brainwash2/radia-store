@@ -8,8 +8,8 @@
 ## STEPS 4-9: [COMPLETED & VERIFIED]
 (Auth, Orders, Payments, Storefront, Admin, Customer Account, Hardening).
 
-## STEP 10: [COMPLETED]
-(QA, Playwright, Axe, Lighthouse).
+## STEP 10: QA and UAT [IN PROGRESS / BLOCKED]
+Playwright, Axe, Lighthouse, Pentest Checklist. E2E tests failed locally due to app crashes (JSON corruption). Deleted BaridiMob tests. Will be re-run once the Payment Pivot (Step 10.5) is complete.
 
 ## STEP 10.5: PAYMENT PIVOT (CURRENT TASK)
 **Objective:** Remove BaridiMob. Add automated Chargily Pay V2 (CIB/Edahabia) and WhatsApp checkout. Fix checkout UI bugs.
