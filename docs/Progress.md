@@ -6,8 +6,7 @@
 - **Auth:** Supabase Auth with `@supabase/ssr` (HttpOnly cookies).
 - **Storefront:** HMAC `?t=` token confirmation, 69 DB-driven wilayas.
 - **Database:** 26 migrations.
-- **Security:** Strict CSP with nonces, HSTS, X-Frame-Options. Custom structured logger with PII scrubbing (Law 18-05 compliant). Redis circuit breakers for graceful fallback.
-- **Devis:** Documented in `docs/DEVIS.md`, providing a detailed TCO and market valuation.
+- **Security:** Strict CSP with nonces, HSTS, X-Frame-Options. Custom structured logger with PII scrubbing (Law 18-05 compliant). Redis circuit breakers.
 
 ## 2. AI Workflow & Tooling
 - **Lead Researcher:** Claude Sonnet 5.5.
@@ -16,10 +15,12 @@
 
 ## 3. Where We Are Now (Current Reality)
 - **Steps 0-9:** VERIFIED in production.
-- **Step 9 (Hardening):** FULLY COMPLETE. CSP, error boundaries, Redis caching, Meilisearch fallback, and rate-limit policies applied.
-- **Status:** 133 unit tests passing. Build successful. Migrations 0023-0026 applied.
+- **Step 10 (QA):** COMPLETED (Tests written, but E2E is skipped locally due to JSON corruption which is now fixed).
+- **Step 10.5 (Current Focus):** **PAYMENT PIVOT**. We are removing the manual BaridiMob proof upload. We are implementing automated Chargily Pay V2 (CIB/Edahabia) and adding a WhatsApp checkout option. We are fixing checkout UI bugs.
+- **Step 11:** Launch (Algerian VPS).
+- **Step 12:** Automation.
 
-## 4. What's Left (The Final Stretch)
-- **Step 10 (Current Focus):** QA (Playwright E2E, axe accessibility, Lighthouse).
-- **Step 11:** Launch (Algerian VPS deployment, legal pages).
-- **Step 12:** Automation (WhatsApp API, n8n webhooks).
+## 4. Pending Tasks
+- Implement Chargily Pay V2 integration.
+- Remove all BaridiMob code and DB references.
+- Fix checkout UI (Remove double Wilaya input, fix hardcoded COD box, reorder payment methods).

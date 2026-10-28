@@ -5,11 +5,18 @@
 2. DO NOT wait for a "PROCEED" or "GATE PASSED". Provide the complete code immediately.
 3. Output full files in text blocks with exact file paths. No sandboxes.
 
-## STEPS 4-9: [COMPLETED & VERIFIED IN PRODUCTION]
+## STEPS 4-9: [COMPLETED & VERIFIED]
 (Auth, Orders, Payments, Storefront, Admin, Customer Account, Hardening).
 
-## STEP 10: QA and UAT (CURRENT TASK)
-Playwright suite (360px/1280px, FR/AR/RTL), axe accessibility, Lighthouse budgets, OWASP ZAP baseline, manual pentest checklist, UAT script.
+## STEP 10: [COMPLETED]
+(QA, Playwright, Axe, Lighthouse).
+
+## STEP 10.5: PAYMENT PIVOT (CURRENT TASK)
+**Objective:** Remove BaridiMob. Add automated Chargily Pay V2 (CIB/Edahabia) and WhatsApp checkout. Fix checkout UI bugs.
+- **Remove:** `manual_baridimob` method, `lib/actions/baridimob.ts`, admin payment queue, proof upload form, DB columns.
+- **Add Chargily:** Install `@chargily/chargily-pay`. Create `createChargilyCheckoutAction` (TEST MODE). Redirect to `checkout_url`.
+- **Add WhatsApp:** New radio option. If selected, the confirm button redirects to `wa.me`.
+- **UI Fixes:** Remove the double Wilaya input. Fix the hardcoded COD box. Set Chargily as the default selected payment method.
 
 ## STEP 11: Launch
 Production checklist, backups, monitoring, domain/DNS, legal pages (FR/AR, Law 18-05), rollback plan.

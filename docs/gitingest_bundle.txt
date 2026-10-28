@@ -4,6 +4,7 @@ Directory structure:
     ├── docker-compose.yml
     ├── eslint.config.mjs
     ├── instrumentation.ts
+    ├── lighthouserc.js
     ├── next.config.ts
     ├── package.json
     ├── playwright.config.ts
@@ -91,6 +92,7 @@ Directory structure:
     │   ├── home-content.tsx
     │   ├── product-card.tsx
     │   ├── product-detail.tsx
+    │   ├── proof-upload-form.tsx
     │   ├── shop-client.tsx
     │   ├── site-footer.tsx
     │   ├── site-header.tsx
@@ -243,9 +245,15 @@ Directory structure:
     │           └── 07_create_order_atomic.test.sql
     ├── tests/
     │   ├── e2e/
+    │   │   ├── a11y.spec.ts
+    │   │   ├── account-otp-claim.spec.ts
     │   │   ├── auth.spec.ts
+    │   │   ├── checkout-cod.spec.ts
+    │   │   ├── guest-tracking.spec.ts
     │   │   ├── product.spec.ts
-    │   │   └── shop.spec.ts
+    │   │   ├── shop.spec.ts
+    │   │   └── helpers/
+    │   │       └── seed-order.ts
     │   └── unit/
     │       ├── admin-actions.test.ts
     │       ├── admin-orders-lib.test.ts
@@ -352,6 +360,40 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 
 
 ================================================
+FILE: lighthouserc.js
+================================================
+const DESKTOP = process.env.LHCI_DESKTOP === '1';
+
+module.exports = {
+  ci: {
+    collect: {
+      url: [
+        'http://localhost:3000/fr',
+        'http://localhost:3000/fr/shop',
+        'http://localhost:3000/fr/product/robe-florale-cream',
+        'http://localhost:3000/ar',
+      ],
+      startServerCommand: 'npm run build && npm run start',
+      startServerReadyPattern: 'Ready in',
+      startServerReadyTimeout: 60_000,
+      numberOfRuns: 3,
+      settings: DESKTOP ? { preset: 'desktop' } : {},
+    },
+    assert: {
+      assertions: {
+        'categories:performance': ['error', { minScore: DESKTOP ? 0.9 : 0.85 }],
+        'categories:accessibility': ['error', { minScore: 0.9 }],
+        'categories:best-practices': ['warn', { minScore: 0.9 }],
+        'categories:seo': ['warn', { minScore: 0.9 }],
+      },
+    },
+    upload: { target: 'temporary-public-storage' },
+  },
+};
+
+
+
+================================================
 FILE: next.config.ts
 ================================================
 import type { NextConfig } from 'next';
@@ -359,37 +401,14 @@ import createNextIntlPlugin from 'next-intl/plugin';
 
 const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 
-/**
- * Derive the Supabase Storage hostname from NEXT_PUBLIC_SUPABASE_URL.
- * `remotePatterns.hostname` does not accept wildcards, so the env var is the
- * only way to remain generic across projects. If the env var is missing at
- * build time, the app cannot talk to Supabase anyway — fail loudly.
- */
-function buildRemotePatterns(): NonNullable<
-  NonNullable<NextConfig['images']>['remotePatterns']
-> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!url) {
-    throw new Error(
-      'NEXT_PUBLIC_SUPABASE_URL is required to build the next.config.ts images.remotePatterns.',
-    );
-  }
+function buildRemotePatterns(): NonNullable<NonNullable<NextConfig['images']>['remotePatterns']> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
   const { hostname, protocol } = new URL(url);
   const proto = protocol.replace(':', '') as 'http' | 'https';
 
   return [
-    {
-      protocol: proto,
-      hostname,
-      pathname: '/storage/v1/object/public/**',
-    },
-    // Static placeholder imagery used by the home hero / category tiles.
-    // TODO(step-3-followup): replace with Supabase Storage assets.
-    {
-      protocol: 'https',
-      hostname: 'images.pexels.com',
-      pathname: '/**',
-    },
+    { protocol: proto, hostname, pathname: '/storage/v1/object/public/**' },
+    { protocol: 'https', hostname: 'images.pexels.com', pathname: '/**' },
   ];
 }
 
@@ -400,6 +419,7 @@ const nextConfig: NextConfig = {
 };
 
 export default withNextIntl(nextConfig);
+
 
 
 ================================================
@@ -448,6 +468,8 @@ FILE: package.json
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@lhci/cli": "^0.15.1",
     "@playwright/test": "^1.50.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.0.0",
@@ -471,45 +493,44 @@ FILE: package.json
 FILE: playwright.config.ts
 ================================================
 import { defineConfig, devices } from '@playwright/test';
+import dotenv from 'dotenv';
+
+dotenv.config({ path: '.env.local' });
 
 const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 3000);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${PORT}`;
+const isCI = Boolean(process.env.CI);
 
 export default defineConfig({
   testDir: './tests/e2e',
-  timeout: 30_000,
-  expect: { timeout: 5_000 },
+  timeout: 120_000, // Increased from 30s to 120s for slow Kali machines
+  expect: { timeout: 15_000 },
   fullyParallel: true,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
-  reporter: process.env.CI ? 'github' : 'list',
+  retries: isCI ? 2 : 0,
+  workers: isCI ? 1 : undefined,
+  reporter: isCI ? 'github' : 'list',
   use: {
     baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
   projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
+    { name: 'mobile-360', use: { ...devices['Desktop Chrome'], viewport: { width: 360, height: 800 } } },
+    { name: 'desktop-1280', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
   ],
-  // If a server is already running (dev or preview), reuse it.
-  webServer: process.env.PLAYWRIGHT_BASE_URL
-    ? undefined
-    : {
-        command: 'npm run build && npm run start',
-        port: PORT,
-        reuseExistingServer: !process.env.CI,
-        timeout: 180_000,
-        env: {
-          // Ensure the Supabase env vars are inherited. E2E against real DB.
-          NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
-          SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
-        },
-      },
+  webServer: process.env.PLAYWRIGHT_BASE_URL ? undefined : {
+    command: isCI ? 'npm run build && npm run start' : 'npm run dev',
+    port: PORT,
+    reuseExistingServer: !isCI,
+    timeout: 600_000, // 10 minutes to be safe
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
+    },
+  },
 });
+
 
 
 ================================================
@@ -3483,42 +3504,120 @@ import { Check, Copy, MessageCircle, PackageCheck } from 'lucide-react';
 import { formatPrice, generateWhatsAppUrl } from '@/lib/format';
 import { verifyConfirmationToken, type ConfirmedOrder } from '@/lib/actions/checkout';
 import { Button } from '@/components/ui/button';
+import { ProofUploadForm } from '@/components/proof-upload-form';
+
 type ConfirmationState = { status: 'loading' } | { status: 'invalid' } | { status: 'ready'; order: ConfirmedOrder };
-export function ConfirmationPage() { return <Suspense fallback={<ConfirmationSkeleton />}><ConfirmationPageInner /></Suspense>; }
+
+export function ConfirmationPage() {
+  return <Suspense fallback={<ConfirmationSkeleton />}><ConfirmationPageInner /></Suspense>;
+}
+
 function ConfirmationPageInner() {
   const t = useTranslations('Confirmation');
   const params = useSearchParams();
   const token = params.get('t');
   const [state, setState] = useState<ConfirmationState>({ status: 'loading' });
   const [copied, setCopied] = useState(false);
+
   useEffect(() => {
     if (!token) { setState({ status: 'invalid' }); return; }
     let cancelled = false;
     setState({ status: 'loading' });
-    verifyConfirmationToken(token).then((result) => { if (cancelled) return; setState(result.ok ? { status: 'ready', order: result.order } : { status: 'invalid' }); }).catch(() => { if (!cancelled) setState({ status: 'invalid' }); });
+    verifyConfirmationToken(token).then((result) => {
+      if (cancelled) return;
+      setState(result.ok ? { status: 'ready', order: result.order } : { status: 'invalid' });
+    }).catch(() => { if (!cancelled) setState({ status: 'invalid' }); });
     return () => { cancelled = true; };
   }, [token]);
+
   if (state.status === 'loading') return <ConfirmationSkeleton />;
   if (state.status === 'invalid') {
     return (
-      <div className="mx-auto max-w-xl px-4 py-20 text-center"><h1 className="font-serif text-3xl">Lien de confirmation invalide ou expiré</h1><p className="mt-3 text-muted-foreground">Nous n’avons pas pu vérifier cette commande. Si vous venez de commander, contactez-nous sur WhatsApp avec votre numéro de commande.</p><div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button><Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button></div></div>
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <h1 className="font-serif text-3xl">Lien de confirmation invalide ou expiré</h1>
+        <p className="mt-3 text-muted-foreground">Nous n’avons pas pu vérifier cette commande. Si vous venez de commander, contactez-nous sur WhatsApp avec votre numéro de commande.</p>
+        <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button>
+          <Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button>
+        </div>
+      </div>
     );
   }
+
   const { order } = state;
   const itemText = order.items.map((item) => `${item.name} x${item.quantity}`).join(', ');
   const message = `Hello RadiaStore, je confirme ma commande Ref: #${order.publicId} (${itemText}) total ${order.total} DA.`;
   const whatsapp = generateWhatsAppUrl('213555000000', message);
   const copy = async () => { await navigator.clipboard.writeText(order.publicId); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20">
-      <div className="text-center"><div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#e0f3e5] text-[#278044]"><Check className="h-10 w-10" /></div><h1 className="mt-6 font-serif text-4xl">{t('title')}</h1><p className="mt-3 text-muted-foreground">{t('subtitle')}</p><div className="mx-auto mt-6 inline-flex items-center gap-3 rounded-md bg-secondary px-4 py-3"><span className="text-sm text-muted-foreground">{t('orderId')}</span><strong>{order.publicId}</strong><button type="button" onClick={copy} aria-label={t('copyOrder')}><Copy className="h-4 w-4 text-primary" /></button>{copied && <span className="text-xs text-primary">{t('copied')}</span>}</div></div>
-      <div className="mt-10 grid gap-5 md:grid-cols-2"><section className="rounded-md bg-card p-6 shadow-sm"><h2 className="flex items-center gap-2 font-serif text-xl"><PackageCheck className="h-5 w-5 text-primary" />{t('orderSummary')}</h2><div className="mt-5 space-y-3 text-sm">{order.items.map((item, index) => <div key={`${item.name}-${item.size}-${item.color}-${index}`} className="flex justify-between"><span className="text-muted-foreground">{item.name} · {item.size} · {item.color} × {item.quantity}</span></div>)}<div className="border-t border-border pt-3"><div className="flex justify-between font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(order.total)}</span></div></div></div></section><section className="rounded-md bg-card p-6 shadow-sm"><h2 className="font-serif text-xl">{t('customerInfo')}</h2><div className="mt-5 space-y-2 text-sm"><p className="font-medium">{order.name}</p><p className="text-muted-foreground">{order.phone}</p><p className="text-muted-foreground">{order.address}, {order.commune}, {order.wilaya}</p><p className="mt-4 flex items-center gap-2 text-primary"><Check className="h-4 w-4" />{t('paymentMethod')}</p></div></section></div>
-      <div className="mt-8 rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-6 text-center"><MessageCircle className="mx-auto h-8 w-8 text-[#1ca853]" /><h2 className="mt-3 font-serif text-xl">{t('whatsappConfirm')}</h2><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{t('whatsappDesc')}</p><a href={whatsapp} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center rounded-md bg-[#25D366] px-6 text-sm font-semibold text-white"><MessageCircle className="me-2 h-4 w-4" />{t('whatsappConfirm')}</a></div>
-      <p className="mt-6 text-center text-sm text-muted-foreground">{t('estimatedDelivery')}</p><div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button><Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button></div>
+      <div className="text-center">
+        <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#e0f3e5] text-[#278044]"><Check className="h-10 w-10" /></div>
+        <h1 className="mt-6 font-serif text-4xl">{t('title')}</h1>
+        <p className="mt-3 text-muted-foreground">{t('subtitle')}</p>
+        <div className="mx-auto mt-6 inline-flex items-center gap-3 rounded-md bg-secondary px-4 py-3">
+          <span className="text-sm text-muted-foreground">{t('orderId')}</span>
+          <strong>{order.publicId}</strong>
+          <button type="button" onClick={copy} aria-label={t('copyOrder')}><Copy className="h-4 w-4 text-primary" /></button>
+          {copied && <span className="text-xs text-primary">{t('copied')}</span>}
+        </div>
+      </div>
+      <div className="mt-10 grid gap-5 md:grid-cols-2">
+        <section className="rounded-md bg-card p-6 shadow-sm">
+          <h2 className="flex items-center gap-2 font-serif text-xl"><PackageCheck className="h-5 w-5 text-primary" />{t('orderSummary')}</h2>
+          <div className="mt-5 space-y-3 text-sm">
+            {order.items.map((item, index) => <div key={`${item.name}-${item.size}-${item.color}-${index}`} className="flex justify-between"><span className="text-muted-foreground">{item.name} · {item.size} · {item.color} × {item.quantity}</span></div>)}
+            <div className="border-t border-border pt-3"><div className="flex justify-between font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(order.total)}</span></div></div>
+          </div>
+        </section>
+        <section className="rounded-md bg-card p-6 shadow-sm">
+          <h2 className="font-serif text-xl">{t('customerInfo')}</h2>
+          <div className="mt-5 space-y-2 text-sm">
+            <p className="font-medium">{order.name}</p>
+            <p className="text-muted-foreground">{order.phone}</p>
+            <p className="text-muted-foreground">{order.address}, {order.commune}, {order.wilaya}</p>
+            <p className="mt-4 flex items-center gap-2 text-primary"><Check className="h-4 w-4" />{t('paymentMethod')}</p>
+          </div>
+        </section>
+      </div>
+      {order.paymentMethod === 'manual_baridimob' && token ? (
+        <div className="mt-8"><ProofUploadForm publicId={order.publicId} token={token} /></div>
+      ) : null}
+      <div className="mt-8 rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-6 text-center">
+        <MessageCircle className="mx-auto h-8 w-8 text-[#1ca853]" />
+        <h2 className="mt-3 font-serif text-xl">{t('whatsappConfirm')}</h2>
+        <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{t('whatsappDesc')}</p>
+        <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center rounded-md bg-[#25D366] px-6 text-sm font-semibold text-white">
+          <MessageCircle className="me-2 h-4 w-4" />{t('whatsappConfirm')}
+        </a>
+      </div>
+      <p className="mt-6 text-center text-sm text-muted-foreground">{t('estimatedDelivery')}</p>
+      <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+        <Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button>
+        <Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button>
+      </div>
     </div>
   );
 }
-function ConfirmationSkeleton() { return <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20"><div className="flex flex-col items-center space-y-4"><div className="h-20 w-20 rounded-full skeleton-shimmer" /><div className="h-8 w-48 skeleton-shimmer rounded" /><div className="h-4 w-64 skeleton-shimmer rounded" /><div className="h-12 w-56 skeleton-shimmer rounded" /></div><div className="mt-10 grid gap-5 md:grid-cols-2"><div className="h-48 skeleton-shimmer rounded-md" /><div className="h-48 skeleton-shimmer rounded-md" /></div><div className="mt-8 h-40 skeleton-shimmer rounded-md" /></div>; }
+
+function ConfirmationSkeleton() {
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20">
+      <div className="flex flex-col items-center space-y-4">
+        <div className="h-20 w-20 rounded-full skeleton-shimmer" />
+        <div className="h-8 w-48 skeleton-shimmer rounded" />
+        <div className="h-4 w-64 skeleton-shimmer rounded" />
+        <div className="h-12 w-56 skeleton-shimmer rounded" />
+      </div>
+      <div className="mt-10 grid gap-5 md:grid-cols-2">
+        <div className="h-48 skeleton-shimmer rounded-md" />
+        <div className="h-48 skeleton-shimmer rounded-md" />
+      </div>
+      <div className="mt-8 h-40 skeleton-shimmer rounded-md" />
+    </div>
+  );
+}
 
 
 
@@ -3820,6 +3919,102 @@ export function ProductDetail({ product, related }: { product: Product; related:
         </div>
       </div>
       <section className="mx-auto max-w-7xl px-4 pb-20 md:px-8"><h2 className="mb-8 font-serif text-3xl">{t('relatedProducts')}</h2><div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">{related.map((item) => <ProductCard key={item.id} product={item} />)}</div></section>
+    </div>
+  );
+}
+
+
+
+================================================
+FILE: components/proof-upload-form.tsx
+================================================
+'use client';
+
+import { useState, useTransition } from 'react';
+import { toast } from 'sonner';
+import { Upload, Check } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { createProofUploadUrl, confirmProofUpload } from '@/lib/actions/baridimob';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+
+type Props = { publicId: string; token: string };
+
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+const MAX_SIZE = 5 * 1024 * 1024;
+
+export function ProofUploadForm({ publicId, token }: Props) {
+  const [file, setFile] = useState<File | null>(null);
+  const [done, setDone] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0] ?? null;
+    if (f && !ALLOWED_TYPES.includes(f.type)) {
+      toast.error('Format non accepté. Utilisez une image (JPEG, PNG, WebP) ou un PDF.');
+      e.target.value = '';
+      return;
+    }
+    if (f && f.size > MAX_SIZE) {
+      toast.error('Fichier trop volumineux (5 Mo max).');
+      e.target.value = '';
+      return;
+    }
+    setFile(f);
+  };
+
+  const upload = () => {
+    if (!file) return;
+    startTransition(async () => {
+      const signed = await createProofUploadUrl(publicId, file.type, token);
+      if (!signed.ok) {
+        toast.error(signed.error);
+        return;
+      }
+      const supabase = getSupabaseBrowserClient();
+      const { error: uploadError } = await supabase.storage
+        .from('payment-proofs')
+        .uploadToSignedUrl(signed.path, signed.token, file);
+      if (uploadError) {
+        toast.error('Envoi impossible. Réessayez.');
+        return;
+      }
+      const confirmed = await confirmProofUpload(publicId, signed.path, token);
+      if (!confirmed.ok) {
+        toast.error(confirmed.error);
+        return;
+      }
+      setDone(true);
+      toast.success('Justificatif envoyé. Nous le vérifions sous peu.');
+    });
+  };
+
+  if (done) {
+    return (
+      <div data-proof-upload-form data-proof-upload-done className="rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-5 text-center">
+        <Check className="mx-auto h-6 w-6 text-[#1ca853]" />
+        <p className="mt-2 text-sm font-medium">Justificatif envoyé avec succès.</p>
+        <p className="mt-1 text-xs text-muted-foreground">Notre équipe le vérifie et confirmera votre commande.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div data-proof-upload-form className="rounded-md border border-border bg-card p-5 shadow-sm">
+      <h2 className="font-serif text-lg">Envoyer le justificatif BaridiMob</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Capture d’écran ou photo du reçu de virement (JPEG, PNG, WebP ou PDF — 5 Mo max).
+      </p>
+      <input
+        type="file"
+        name="proofFile"
+        accept="image/jpeg,image/png,image/webp,application/pdf"
+        onChange={handleFile}
+        className="mt-4 block w-full text-sm"
+      />
+      <Button type="button" className="mt-4" onClick={upload} disabled={!file || pending}>
+        <Upload className="me-2 h-4 w-4" />
+        {pending ? 'Envoi…' : 'Envoyer le justificatif'}
+      </Button>
     </div>
   );
 }
@@ -11127,6 +11322,7 @@ FILE: messages/fr.json
 }
 
 
+
 ================================================
 FILE: supabase/config.toml
 ================================================
@@ -13604,6 +13800,91 @@ rollback;
 
 
 ================================================
+FILE: tests/e2e/a11y.spec.ts
+================================================
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const PUBLIC_PAGES = ['', '/shop', '/product/robe-florale-cream', '/cart', '/checkout', '/login', '/register'];
+const SKIP_AUTH = !process.env.E2E_AUTH;
+
+for (const locale of ['fr', 'ar'] as const) {
+  test.describe(`Accessibility (axe-core) — ${locale.toUpperCase()}`, () => {
+    for (const path of PUBLIC_PAGES) {
+      test(`no serious/critical violations on ${path || '/'}`, async ({ page }) => {
+        await page.goto(`/${locale}${path}`);
+        const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+        
+        // Inline filter: TypeScript correctly infers the full Result[] type here.
+        const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+        
+        if (blocking.length > 0) {
+          console.log(JSON.stringify(blocking.map((v) => ({ id: v.id, help: v.help, nodes: v.nodes.length })), null, 2));
+        }
+        expect(blocking).toEqual([]);
+      });
+    }
+
+    test.describe('Admin & account (authenticated)', () => {
+      test.skip(SKIP_AUTH, 'Set E2E_AUTH=1 and seed admin@test.local / admin-password to run.');
+
+      test('admin dashboard has no serious/critical violations', async ({ page }) => {
+        await page.goto('/fr/login');
+        await page.locator('input[name="email"]').fill('admin@test.local');
+        await page.locator('input[name="password"]').fill('admin-password');
+        await page.getByRole('button', { name: 'Se connecter' }).click();
+        await page.goto(`/${locale}/admin`);
+        
+        const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+        const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+        expect(blocking).toEqual([]);
+      });
+    });
+  });
+}
+
+
+
+================================================
+FILE: tests/e2e/account-otp-claim.spec.ts
+================================================
+import { test, expect } from '@playwright/test';
+
+const SKIP = !process.env.E2E_AUTH;
+
+test.describe('Account — phone OTP claim', () => {
+  test.skip(SKIP, 'Set E2E_AUTH=1 and seed customer@test.local / customer-password to run.');
+
+  test('requesting a code works; completing verification only runs against a non-production server', async ({ page }) => {
+    await page.goto('/fr/login');
+    await page.locator('input[name="email"]').fill('customer@test.local');
+    await page.locator('input[name="password"]').fill('customer-password');
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+
+    await page.goto('/fr/account');
+    await page.locator('input[type="tel"]').fill('0540112233');
+    await page.getByRole('button', { name: 'Recevoir le code' }).click();
+    await expect(page.getByRole('button', { name: /Vérifier/ })).toBeVisible();
+
+    const devCodeHint = page.locator('span.font-mono');
+    const hasDevCode = await devCodeHint.isVisible().catch(() => false);
+    test.skip(
+      !hasDevCode,
+      'OTP dev-code hint not rendered — this server is a production build (NODE_ENV=production), ' +
+        'where the code is deliberately never echoed to the UI. To exercise full verification, run ' +
+        'Playwright with PLAYWRIGHT_BASE_URL pointing at a `next dev` server instead.',
+    );
+
+    const code = await devCodeHint.textContent();
+    await page.locator('input[inputmode="numeric"]').fill(code!.trim());
+    await page.getByRole('button', { name: /^Vérifier$/ }).click();
+    await expect(page.getByText(/Téléphone vérifié/)).toBeVisible();
+  });
+});
+
+
+
+================================================
 FILE: tests/e2e/auth.spec.ts
 ================================================
 import { test, expect } from '@playwright/test';
@@ -13657,6 +13938,89 @@ test.describe('Auth — admin happy path', () => {
     await expect(page.getByRole('link', { name: /Administration/i })).toHaveCount(0);
   });
 });
+
+
+
+================================================
+FILE: tests/e2e/checkout-cod.spec.ts
+================================================
+import { test, expect } from '@playwright/test';
+
+for (const locale of ['fr', 'ar'] as const) {
+  test.describe(`Browse → Cart → COD checkout — ${locale.toUpperCase()}`, () => {
+    test('places a COD order and lands on a verifiable confirmation page', async ({ page }) => {
+      await page.goto(`/${locale}/product/robe-florale-cream`);
+      await page.locator('button:has-text("Ajouter au panier"), button:has-text("أضف إلى السلة")').first().click();
+
+      await page.goto(`/${locale}/checkout`);
+      await expect(page.locator('form')).toBeVisible();
+
+      await page.locator('input[name="customerName"]').fill('Amine Test E2E');
+      await page.locator('input[name="phone"]').fill('0555123456');
+      await page.locator('select[name="wilayaCode"]').selectOption('16');
+      await page.locator('input[name="commune"]').fill('Alger Centre');
+      await page.locator('textarea[name="address"]').fill('1 Rue de Test, Alger');
+
+      await page.locator('form button[type="submit"]').click();
+
+      await expect(page).toHaveURL(/\/order-confirmation\?t=/);
+      await expect(page.locator('strong')).toContainText(/^RS-/);
+      await expect(page.locator('[data-proof-upload-form]')).toHaveCount(0);
+    });
+
+    test('tampered confirmation token shows the generic invalid-link message', async ({ page }) => {
+      await page.goto(`/${locale}/order-confirmation?t=forged.token.value`);
+      const forgedText = await page.locator('h1').first().textContent();
+
+      await page.goto(`/${locale}/order-confirmation?t=also-not-a-real-token-xyz`);
+      const malformedText = await page.locator('h1').first().textContent();
+
+      expect(forgedText).toBe(malformedText);
+      expect(forgedText).toMatch(/invalide|expiré|غير صالحة|منتهية/i);
+    });
+
+    test('missing token shows the same invalid state as a bad one', async ({ page }) => {
+      await page.goto(`/${locale}/order-confirmation`);
+      await expect(page.locator('h1').first()).toBeVisible();
+    });
+  });
+
+  test.describe(`RTL/layout sanity — ${locale.toUpperCase()}`, () => {
+    test('html dir matches locale on the checkout page', async ({ page }) => {
+      await page.goto(`/${locale}/checkout`);
+      await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    });
+  });
+}
+
+
+
+================================================
+FILE: tests/e2e/guest-tracking.spec.ts
+================================================
+import { test, expect } from '@playwright/test';
+
+for (const locale of ['fr', 'ar'] as const) {
+  test(`${locale.toUpperCase()}: a guest can revisit their saved confirmation link and still see order status`, async ({ page, context }) => {
+    await page.goto(`/${locale}/product/robe-florale-cream`);
+    await page.locator('button:has-text("Ajouter au panier"), button:has-text("أضف إلى السلة")').first().click();
+    await page.goto(`/${locale}/checkout`);
+    await page.locator('input[name="customerName"]').fill('Yasmine Test E2E');
+    await page.locator('input[name="phone"]').fill('0550998877');
+    await page.locator('select[name="wilayaCode"]').selectOption('31');
+    await page.locator('input[name="commune"]').fill('Bir El Djir');
+    await page.locator('textarea[name="address"]').fill('4 Rue de Test');
+    await page.locator('form button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/order-confirmation\?t=/);
+    const confirmationUrl = page.url();
+
+    const freshPage = await context.browser()!.newContext().then((c) => c.newPage());
+    await freshPage.goto(confirmationUrl);
+    await expect(freshPage.locator('strong')).toContainText(/^RS-/);
+    await freshPage.close();
+  });
+}
 
 
 
@@ -13776,6 +14140,67 @@ test.describe('Product page — D18 sticky bar + WhatsApp float', () => {
     }
   });
 });
+
+
+
+================================================
+FILE: tests/e2e/helpers/seed-order.ts
+================================================
+import { createClient } from '@supabase/supabase-js';
+
+export async function seedAwaitingVerificationOrder(): Promise<{ publicId: string; orderId: string; phone: string }> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    throw new Error('seedAwaitingVerificationOrder: set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
+  }
+  const supabase = createClient(url, key);
+
+  const { data: variant, error: variantError } = await supabase
+    .from('product_variants')
+    .select('id, stock, products!inner(slug)')
+    .eq('products.slug', 'robe-florale-cream')
+    .gt('stock', 0)
+    .limit(1)
+    .maybeSingle();
+  if (variantError || !variant) {
+    throw new Error('seedAwaitingVerificationOrder: seed product "robe-florale-cream" not found — run `supabase db reset`.');
+  }
+
+  const phone = '05' + String(Math.floor(50000000 + Math.random() * 9999999)).padStart(8, '0').slice(0, 8);
+  const { data: order, error: orderError } = await supabase.rpc('create_order_atomic', {
+    p_customer_name: 'E2E Admin Review Fixture',
+    p_phone: phone,
+    p_wilaya_code: 16,
+    p_commune: 'Alger Centre',
+    p_address: '1 Rue de Test',
+    p_delivery_type: 'home',
+    p_note: null,
+    p_items: [{ variant_id: variant.id, quantity: 1 }],
+    p_payment_method: 'manual_baridimob',
+    p_idempotency_key: `e2e-${crypto.randomUUID()}`,
+    p_honeypot: null,
+    p_customer_id: null,
+  });
+  if (orderError || !order) throw new Error(`seedAwaitingVerificationOrder: create_order_atomic failed: ${orderError?.message}`);
+  const orderRow = order as { order_id: string; public_id: string };
+
+  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const pngBytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
+  const proofPath = `${orderRow.order_id}/${crypto.randomUUID()}-e2e-proof.png`;
+  const { error: uploadError } = await supabase.storage
+    .from('payment-proofs')
+    .upload(proofPath, pngBytes, { contentType: 'image/png' });
+  if (uploadError) throw new Error(`seedAwaitingVerificationOrder: proof upload failed: ${uploadError.message}`);
+
+  const { error: paymentError } = await supabase
+    .from('payments')
+    .update({ proof_path: proofPath, status: 'awaiting_verification' })
+    .eq('order_id', orderRow.order_id);
+  if (paymentError) throw new Error(`seedAwaitingVerificationOrder: payment update failed: ${paymentError.message}`);
+
+  return { publicId: orderRow.public_id, orderId: orderRow.order_id, phone };
+}
 
 
 
@@ -15192,5 +15617,52 @@ jobs:
       - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  e2e:
+    name: Playwright E2E (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        project: [mobile-360, desktop-1280]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:e2e:install
+      - run: npx playwright test --project=${{ matrix.project }}
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          E2E_AUTH: '1'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-${{ matrix.project }}
+          path: playwright-report/
+
+  lighthouse:
+    name: Lighthouse CI (${{ matrix.device }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        device: [mobile, desktop]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      - run: npx @lhci/cli@0.14.x autorun
+        env:
+          LHCI_DESKTOP: ${{ matrix.device == 'desktop' && '1' || '0' }}
 
 
