@@ -17,9 +17,8 @@
 5. **RLS-first reads.** The service-role client is only used after `requireAdmin()`. Never for user-facing reads.
 6. **`requireAdmin()` before every admin page, action, and route.** UI hiding is not authorization.
 7. **Transition matrix parity.** `lib/orders/transitions.ts` and the SQL function `order_transition_allowed()` must stay identical.
-8. **Proof path prefix.** Payment proofs must live under `<order_id>/` in the private bucket.
-9. **No token oracle.** Forged, expired, and wrong-order tokens return the same error.
-10. **ODD-first (95% COD).** BaridiMob and Chargily are secondary. Prepaid confirmation is blocked until payment is verified.
+8. **No token oracle.** Forged, expired, and wrong-order tokens return the same error.
+9. **Automated Payments First.** Chargily Pay (CIB/Edahabia) is the default automated method. Cash on Delivery (COD) remains an option. BaridiMob manual proof uploads are deprecated and removed.
 
 ## 3. Hosting — Law 18-05 Compliance
 Algeria Law 18-05 requires data localization.
@@ -36,9 +35,9 @@ Algeria Law 18-05 requires data localization.
 - **Logging:** Structured JSON with PII scrubbing (phone, email, address). No third-party SaaS by default (Law 18-05).
 
 ## 5. Payments
-- **COD** (`cod`): Primary (95%). Payment set to `pending` until delivery.
-- **Manual BaridiMob** (`manual_baridimob`): Customer uploads proof. Admin verifies via the queue.
-- **Chargily Pay** (`chargily`): CIB/Edahabia. Webhook verifies HMAC on raw body. Amount mismatch fails.
+- **Chargily Pay** (`chargily`): Primary automated method. CIB/Edahabia. Webhook verifies HMAC on raw body. Amount mismatch fails.
+- **WhatsApp** (`whatsapp`): Direct order link. Creates the order in the DB, redirects to `wa.me`.
+- **COD** (`cod`): Payment set to `pending` until delivery.
 
 ## 6. Directory Map (High-Level)
 app/[locale]/admin/... # Dashboard, Orders, Products, Shipping, Users (all guarded)

@@ -14,6 +14,7 @@ Directory structure:
     ├── ROLE.md
     ├── tsconfig.json
     ├── vitest.config.mts
+    ├── .env.example
     ├── .nvmrc
     ├── app/
     │   ├── fonts.ts
@@ -746,6 +747,54 @@ export default defineConfig({
     exclude: ['node_modules', '.next', 'dist'],
   },
 });
+
+
+
+================================================
+FILE: .env.example
+================================================
+# ---------------------------------------------------------------------------
+# RadiaStore — environment variable names only. Copy to .env.local.
+# Never commit .env.local. Values below are placeholders.
+# ---------------------------------------------------------------------------
+
+# Supabase (Step 2)
+NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+
+# Legacy JWT anon key (current @supabase/ssr default):
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+
+# New publishable key (sb_publishable_...). Use once the project adopts the new API keys:
+# NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+
+# Server-only service-role key. Never expose to the browser.
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+
+# New secret key (sb_secret_...). Use once the project adopts the new API keys:
+# SUPABASE_SECRET_KEY=sb_secret_...
+
+# Chargily Pay (Step 6; not enabled at launch)
+CHARGILY_PUBLIC_KEY=test_pk_...
+CHARGILY_SECRET_KEY=test_sk_...
+
+# Automation outbox webhook signature (Step 5 / Step 12)
+AUTOMATION_WEBHOOK_SECRET=change-me
+
+# Public site URL (no trailing slash)
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+
+# Step 9: Redis (self-hosted via docker-compose.yml, same VPS as Supabase)
+REDIS_URL=redis://:change-me@localhost:6379
+REDIS_PASSWORD=change-me
+
+# Step 9: Meilisearch (self-hosted via docker-compose.yml). Leave unset to
+# keep the ilike fallback in lib/products/queries.ts — nothing breaks.
+MEILISEARCH_URL=http://localhost:7700
+MEILI_MASTER_KEY=change-me
+
+# Step 9: error alerting webhook (optional). Point at a self-hosted n8n
+# workflow, ntfy.sh topic, or Slack-compatible incoming webhook.
+ALERT_WEBHOOK_URL=
 
 
 
