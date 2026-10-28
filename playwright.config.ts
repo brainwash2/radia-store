@@ -1,20 +1,20 @@
 import { defineConfig, devices } from '@playwright/test';
 import dotenv from 'dotenv';
 
-// Load .env.local so the build inside webServer has the correct environment variables
 dotenv.config({ path: '.env.local' });
 
 const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 3000);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${PORT}`;
+const isCI = Boolean(process.env.CI);
 
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 30_000,
   expect: { timeout: 5_000 },
   fullyParallel: true,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
-  reporter: process.env.CI ? 'github' : 'list',
+  retries: isCI ? 2 : 0,
+  workers: isCI ? 1 : undefined,
+  reporter: isCI ? 'github' : 'list',
   use: {
     baseURL,
     trace: 'on-first-retry',
@@ -33,10 +33,12 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
     : {
-        command: 'npm run build && npm run start',
+        // Locally, use dev server (fast startup, OTP dev-code works).
+        // In CI, do a production build (catches TS errors, matches prod).
+        command: isCI ? 'npm run build && npm run start' : 'npm run dev',
         port: PORT,
-        reuseExistingServer: !process.env.CI,
-        timeout: 180_000,
+        reuseExistingServer: !isCI,
+        timeout: 600_000, // Increased to 10 minutes to survive slow builds
         env: {
           NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
           NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
