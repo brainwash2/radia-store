@@ -64,7 +64,7 @@ export async function createChargilyCheckoutAction(token: string): Promise<Charg
 
     const checkout = await client.createCheckout({
       amount: payment.amount, currency: 'dzd', success_url: returnUrl, failure_url: `${returnUrl}&payment=failed`,
-      webhook_endpoint: process.env.CHARGILY_WEBHOOK_URL?.trim() || `${base}/api/webhooks/chargily`,
+      webhook_endpoint: 'https://radia-store.vercel.app/api/webhooks/chargily',
       description: `Commande ${order.public_id}`, locale: locale === 'ar' ? 'ar' : 'fr', pass_fees_to_customer: false, metadata: { order_id: order.id }
     });
 
