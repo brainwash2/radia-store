@@ -14,6 +14,7 @@ for (const locale of ['fr', 'ar'] as const) {
       await page.locator('select[name="wilayaCode"]').selectOption('16');
       await page.locator('input[name="commune"]').fill('Alger Centre');
       await page.locator('textarea[name="address"]').fill('1 Rue de Test, Alger');
+      await page.getByTestId("payment-cod").click();
 
       await page.locator('form button[type="submit"]').click();
 

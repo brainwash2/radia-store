@@ -8,7 +8,7 @@ type NavItem = { href: string; label: string; exact?: boolean };
 const ITEMS: readonly NavItem[] = [
   { href: '/admin', label: 'Tableau de bord', exact: true },
   { href: '/admin/orders', label: 'Commandes' },
-  { href: '/admin/payments', label: 'Paiements BaridiMob' },
+
   { href: '/admin/products', label: 'Produits' },
   { href: '/admin/shipping', label: 'Livraison' },
   { href: '/admin/users', label: 'Utilisateurs' },

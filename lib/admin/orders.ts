@@ -27,8 +27,8 @@ import {
   type OrderFilters,
   type ProofKind,
   type ProofLink,
-  type ProofQueue,
-  type ProofQueueItem,
+  
+  
 } from '@/lib/admin/types';
 
 const PROOF_BUCKET = 'payment-proofs';
@@ -188,8 +188,6 @@ type DbPaymentRow = { id: string; method: PaymentMethod; status: PaymentStatus; 
 type DbHistoryRow = { id: string; from_status: OrderStatus | null; to_status: OrderStatus; note: string | null; changed_by: string | null; created_at: string; };
 type DbOrderDetailRow = { id: string; public_id: string; customer_name: string; phone: string; wilaya_code: number; wilaya_name_fr: string; wilaya_name_ar: string; commune: string; address: string; delivery_type: DeliveryType; note: string | null; subtotal: number; shipping: number; total: number; status: OrderStatus; carrier: string | null; tracking_number: string | null; shipped_at: string | null; delivered_at: string | null; created_at: string; items: DbItemRow[] | null; payments: DbPaymentRow[] | null; history: DbHistoryRow[] | null; };
 type DbProfileRow = { id: string; email: string | null; full_name: string | null; };
-type DbQueueRow = { id: string; order_id: string; status: PaymentStatus; amount: number; proof_path: string | null; reject_reason: string | null; verified_at: string | null; updated_at: string; order: { public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; status: OrderStatus; } | null; };
-
 type ProofRequest = { key: string; orderId: string; path: string; };
 
 async function signProofLinks(requests: readonly ProofRequest[]): Promise<Map<string, ProofLink>> {
@@ -347,35 +345,4 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   });
 }
 
-const QUEUE_SELECT = 'id, order_id, status, amount, proof_path, reject_reason, verified_at, updated_at, order:orders!inner(public_id, customer_name, phone, wilaya_name_fr, status)';
 
-function mapQueueRow(row: DbQueueRow, proof: ProofLink | null): ProofQueueItem | null {
-  if (!row.order) return null;
-  return { paymentId: row.id, orderId: row.order_id, publicId: row.order.public_id, customerName: row.order.customer_name, phone: row.order.phone, wilayaName: row.order.wilaya_name_fr, orderStatus: row.order.status, amount: row.amount, status: row.status, proofPath: row.proof_path, proof, rejectReason: row.reject_reason, uploadedAt: row.updated_at, reviewedAt: row.verified_at };
-}
-
-export async function listProofQueue(): Promise<ProofQueue> {
-  await requireAdmin();
-  const supabase = await createSupabaseServerClient();
-
-  const [toVerifyRes, awaitingRes, rejectedRes] = await Promise.all([
-    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'awaiting_verification').not('proof_path', 'is', null).order('updated_at', { ascending: true }).limit(100),
-    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'awaiting_verification').is('proof_path', null).order('created_at', { ascending: true }).limit(100),
-    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'failed').not('reject_reason', 'is', null).order('verified_at', { ascending: false }).limit(20),
-  ]);
-
-  if (toVerifyRes.error) throw toVerifyRes.error;
-  if (awaitingRes.error) throw awaitingRes.error;
-  if (rejectedRes.error) throw rejectedRes.error;
-
-  const toVerifyRows = toVerifyRes.data as unknown as DbQueueRow[];
-  const awaitingRows = awaitingRes.data as unknown as DbQueueRow[];
-  const rejectedRows = rejectedRes.data as unknown as DbQueueRow[];
-
-  const proofLinks = await signProofLinks(toVerifyRows.filter((r) => r.proof_path !== null).map((r) => ({ key: r.id, orderId: r.order_id, path: r.proof_path as string })));
-
-  const toItems = (rows: DbQueueRow[], withProof: boolean): ProofQueueItem[] =>
-    rows.map((r) => mapQueueRow(r, withProof ? (proofLinks.get(r.id) ?? null) : null)).filter((item): item is ProofQueueItem => item !== null);
-
-  return { toVerify: toItems(toVerifyRows, true), awaitingProof: toItems(awaitingRows, false), rejected: toItems(rejectedRows, false) };
-}

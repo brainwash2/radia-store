@@ -33,10 +33,10 @@ select is((public.create_order_atomic('Amina Benali', '0555123456', 16, 'Alger C
 select is(pg_temp.stock(), 8, 'and does not reserve stock twice');
 
 -- (created in their own statements: a row written by a function inside a query is not visible to that same query)
-insert into fx values ('bm', (public.create_order_atomic('Sofiane H', '0661123456', 31, 'Oran', '3 Rue Y', 'desk', null, pg_temp.items(1), 'manual_baridimob', 'idem-07-bm', null) ->> 'order_id'));
+insert into fx values ('bm', (public.create_order_atomic('Sofiane H', '0661123456', 31, 'Oran', '3 Rue Y', 'desk', null, pg_temp.items(1), 'whatsapp', 'idem-07-bm', null) ->> 'order_id'));
 insert into fx values ('ch', (public.create_order_atomic('Lamia C', '0770123456', 25, 'Constantine', '5 Rue Z', 'home', null, pg_temp.items(1), 'chargily', 'idem-07-ch', null) ->> 'order_id'));
 select is((select status::text from public.payments where order_id = (select v::uuid from fx where k = 'bm')),
-  'awaiting_verification', 'BaridiMob payment starts awaiting_verification');
+  'pending', 'WhatsApp payment starts pending');
 select is((select status::text from public.payments where order_id = (select v::uuid from fx where k = 'ch')),
   'pending', 'Chargily payment starts pending');
 

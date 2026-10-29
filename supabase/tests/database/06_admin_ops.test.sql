@@ -1,5 +1,5 @@
 begin;
-select plan(72);
+select plan(60);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures (created as the test runner, BEFORE any role switch)
@@ -77,8 +77,8 @@ select throws_ok($$ select public.process_chargily_event('e', 'checkout.paid', n
 reset role;
 
 set local role authenticated;
-select throws_ok($$ select public.admin_review_payment(gen_random_uuid(), true, gen_random_uuid(), null, null) $$,
-  '42501', 'permission denied for function admin_review_payment', 'authenticated cannot review payments');
+select throws_ok($$ select public.attach_chargily_checkout(gen_random_uuid(), 'x') $$,
+  '42501', 'permission denied for function attach_chargily_checkout', 'authenticated cannot attach checkouts');
 select throws_ok($$ select public.admin_dashboard_metrics() $$,
   '42501', 'permission denied for function admin_dashboard_metrics', 'authenticated cannot read metrics');
 reset role;
@@ -162,57 +162,6 @@ select lives_ok(format($$ select public.admin_transition_order(%L, 'shipped', %L
 select is((public.admin_transition_order((select v::uuid from fx where k = 'cod3'), 'returned', pg_temp.admin()) ->> 'refund_required'),
   'false', 'returning an unpaid COD order needs no refund');
 select is(pg_temp.stock(), 10, 'returning restocked the variant');
-
--- ---------------------------------------------------------------------------
--- 6. BaridiMob review (11)
--- ---------------------------------------------------------------------------
-insert into fx values ('bm1', pg_temp.mk_order('t-bm-1', 'manual_baridimob', 1)::text);
-insert into fx values ('bm1pay', (select id::text from public.payments where order_id = (select v::uuid from fx where k = 'bm1')));
-select throws_ok(
-  format($$ select public.admin_transition_order(%L, 'confirmed', %L) $$, (select v from fx where k = 'bm1'), pg_temp.admin()),
-  'P0001', 'payment_not_verified', 'a BaridiMob order cannot be confirmed before the proof is approved');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'no_proof', 'reviewing without an uploaded proof is rejected');
-
-update public.payments set proof_path = gen_random_uuid()::text || '/other-order.png' where id = (select v::uuid from fx where k = 'bm1pay');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'invalid_proof_path', 'a proof stored in another order''s folder is rejected');
-
-update public.payments set proof_path = (select v from fx where k = 'bm1') || '/proof.png' where id = (select v::uuid from fx where k = 'bm1pay');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, false, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'reason_required', 'rejecting needs a reason');
-select is(
-  (public.admin_review_payment((select v::uuid from fx where k = 'bm1pay'), false, pg_temp.admin(), 'Montant illisible') ->> 'payment_status'),
-  'failed', 'rejecting marks the payment failed');
-select is((select reject_reason from public.payments where id = (select v::uuid from fx where k = 'bm1pay')),
-  'Montant illisible', 'the reject reason is stored');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'not_reviewable', 'a rejected payment is no longer reviewable');
-
--- the customer uploads a new proof: the application flips it back to awaiting_verification
-update public.payments set status = 'awaiting_verification', proof_path = (select v from fx where k = 'bm1') || '/proof2.png'
- where id = (select v::uuid from fx where k = 'bm1pay');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L, null, %L) $$,
-         (select v from fx where k = 'bm1pay'), pg_temp.admin(), (select v from fx where k = 'bm1') || '/proof.png'),
-  'P0001', 'proof_changed', 'approving a proof that was replaced after the admin opened it is refused');
-select is(
-  (public.admin_review_payment((select v::uuid from fx where k = 'bm1pay'), true, pg_temp.admin(), null,
-     (select v from fx where k = 'bm1') || '/proof2.png') ->> 'order_status'),
-  'confirmed', 'approving the proof the admin actually saw confirms the new order');
-select is((select status::text || '/' || (verified_by = pg_temp.admin())::text from public.payments where id = (select v::uuid from fx where k = 'bm1pay')),
-  'paid/true', 'approved payment is paid and attributed to the admin');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'not_reviewable', 'an approved payment cannot be approved twice');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$,
-         (select id::text from public.payments where order_id = (select v::uuid from fx where k = 'cod1')), pg_temp.admin()),
-  'P0001', 'not_reviewable', 'COD payments are not reviewable');
 
 -- ---------------------------------------------------------------------------
 -- 7. Chargily event processing (9)

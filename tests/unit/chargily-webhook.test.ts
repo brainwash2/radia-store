@@ -126,3 +126,8 @@ describe('chargily webhook', () => {
     }
   });
 });
+
+  it('accepts metadata as an array of objects and forwards the checkout id', async () => { mockRpc.mockResolvedValue({ data: { duplicate: false }, error: null }); const raw = JSON.stringify({ id: 'evt_a', type: 'checkout.paid', data: { id: 'chk_1', amount: 7900, metadata: [{ order_id: ORDER_ID }] } }); expect((await POST(request(raw))).status).toBe(200); expect(mockRpc.mock.calls[0][1]).toMatchObject({ p_order_id: ORDER_ID, p_checkout_id: 'chk_1' }); });
+  it('ignores (200, no database call) events of the other mode', async () => { const raw = JSON.stringify({ id: 'evt_b', type: 'checkout.paid', livemode: 'true', data: { id: 'c', amount: 7900, metadata: { order_id: ORDER_ID } } }); const res = await POST(request(raw)); expect(res.status).toBe(200); await expect(res.json()).resolves.toMatchObject({ ignored: 'mode_mismatch' }); expect(mockRpc).not.toHaveBeenCalled(); });
+  it('maps checkout_mismatch to 400 and accepts the `signature` header', async () => { mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'checkout_mismatch' } }); const raw = paidEvent(); const headers = new Headers({ signature: sign(raw) }); const res = await POST(new NextRequest('http://localhost/api/webhooks/chargily', { method: 'POST', body: raw, headers })); expect(res.status).toBe(400); });
+  it('rejects oversized bodies before verifying anything', async () => { const raw = JSON.stringify({ id: 'x', type: 't', pad: 'a'.repeat(70_000) }); expect((await POST(request(raw))).status).toBe(413); expect(mockRpc).not.toHaveBeenCalled(); });

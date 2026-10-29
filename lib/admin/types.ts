@@ -153,29 +153,3 @@ export type DashboardMetrics = {
   lowStockItems: LowStockItem[];
 };
 
-// ---------------------------------------------------------------------------
-// BaridiMob verification queue
-// ---------------------------------------------------------------------------
-
-export type ProofQueueItem = {
-  paymentId: string;
-  orderId: string;
-  publicId: string;
-  customerName: string;
-  phone: string;
-  wilayaName: string;
-  orderStatus: OrderStatus;
-  amount: number;
-  status: PaymentStatus;
-  proofPath: string | null;
-  proof: ProofLink | null;
-  rejectReason: string | null;
-  uploadedAt: string;
-  reviewedAt: string | null;
-};
-
-export type ProofQueue = {
-  toVerify: ProofQueueItem[];
-  awaitingProof: ProofQueueItem[];
-  rejected: ProofQueueItem[];
-};

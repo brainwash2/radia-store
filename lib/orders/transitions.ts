@@ -58,7 +58,7 @@ export function transitionRestocks(to: OrderStatus): boolean {
 // Payments
 // ---------------------------------------------------------------------------
 
-export const PAYMENT_METHODS = ['cod', 'manual_baridimob', 'chargily'] as const;
+export const PAYMENT_METHODS = ['cod', 'chargily', 'whatsapp'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const PAYMENT_STATUSES = ['pending', 'awaiting_verification', 'paid', 'failed', 'refunded'] as const;
@@ -76,12 +76,9 @@ export function isPaymentStatus(value: unknown): value is PaymentStatus {
  * Prepaid orders (BaridiMob / Chargily) cannot be confirmed by hand until the
  * money is verified. Mirrors the `payment_not_verified` guard in the database.
  */
-export function confirmationBlockedByPayment(
-  method: PaymentMethod | null,
-  status: PaymentStatus | null,
-): boolean {
+export function confirmationBlockedByPayment(method: PaymentMethod | null, status: PaymentStatus | null,): boolean {
   if (method === null || status === null) return false;
-  return (method === 'manual_baridimob' || method === 'chargily') && status !== 'paid';
+  return method === 'chargily' && status !== 'paid';
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +105,7 @@ export const ACTION_LABELS_FR: Readonly<Record<OrderStatus, string>> = {
 
 export const PAYMENT_METHOD_LABELS_FR: Readonly<Record<PaymentMethod, string>> = {
   cod: 'Paiement à la livraison',
-  manual_baridimob: 'BaridiMob / CCP',
+  whatsapp: 'WhatsApp',
   chargily: 'Carte (Chargily)',
 };
 

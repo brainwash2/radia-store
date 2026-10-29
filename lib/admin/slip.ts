@@ -16,7 +16,7 @@ import type { PaymentMethod, PaymentStatus } from '@/lib/orders/transitions';
  */
 export function amountToCollect(method: PaymentMethod | null, status: PaymentStatus | null, total: number): number {
   if (method === null || status === null) return total;
-  if (method === 'cod' && status !== 'paid' && status !== 'refunded') return total;
+  if ((method === 'cod' || method === 'whatsapp') && status !== 'paid' && status !== 'refunded') return total;
   return 0;
 }
 
@@ -58,12 +58,12 @@ export const DELIVERY_TYPE_LABELS: Readonly<Record<DeliveryType, BilingualLabel>
 
 export const PAYMENT_METHOD_SLIP_LABELS: Readonly<Record<PaymentMethod, BilingualLabel>> = {
   cod: { fr: 'Paiement à la livraison', ar: 'الدفع عند الاستلام' },
-  manual_baridimob: { fr: 'BaridiMob / CCP', ar: 'بريدي موب / CCP' },
+  whatsapp: { fr: 'Commande WhatsApp', ar: 'طلب عبر واتساب' },
   chargily: { fr: 'Carte (CIB / Edahabia)', ar: 'بطاقة (CIB / الذهبية)' },
 };
 
 /** True when the order is prepaid but the money was never verified (the slip must warn). */
 export function slipPaymentWarning(method: PaymentMethod | null, status: PaymentStatus | null): boolean {
   if (method === null || status === null) return false;
-  return (method === 'manual_baridimob' || method === 'chargily') && status !== 'paid';
+  return method === 'chargily' && status !== 'paid';
 }

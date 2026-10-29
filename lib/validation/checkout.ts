@@ -14,7 +14,7 @@ export const checkoutSchema = z.object({
   address: z.string().trim().min(10).max(500),
   deliveryType: z.enum(["home", "desk"]),
   note: z.string().trim().max(500).optional().or(z.literal("")),
-  paymentMethod: z.enum(["cod", "manual_baridimob", "chargily"]),
+  paymentMethod: z.enum(["cod", "chargily", "whatsapp"]),
   items: z.array(checkoutItemSchema).min(1).max(20),
   honeypot: z.string().max(0).optional().or(z.literal("")), 
   idempotencyKey: z.string().uuid().optional(),

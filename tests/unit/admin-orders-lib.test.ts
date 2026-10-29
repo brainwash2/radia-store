@@ -59,7 +59,7 @@ describe('parseOrderFilters', () => {
     expect(
       parseOrderFilters({
         status: 'confirmed',
-        method: 'manual_baridimob',
+        method: 'whatsapp',
         payment: 'awaiting_verification',
         wilaya: '16',
         from: '2026-10-01',
@@ -69,7 +69,7 @@ describe('parseOrderFilters', () => {
       }),
     ).toEqual({
       status: 'confirmed',
-      paymentMethod: 'manual_baridimob',
+      paymentMethod: 'whatsapp',
       paymentStatus: 'awaiting_verification',
       wilaya: 16,
       from: '2026-10-01',
@@ -222,19 +222,29 @@ describe('ordersQueryString / hasActiveFilters', () => {
 });
 
 describe('shipping slip money rules', () => {
-  it('collects the full total only for unsettled cash on delivery', () => {
+  it('collects the full total for unsettled cash on delivery and WhatsApp orders', () => {
     expect(amountToCollect('cod', 'pending', 7900)).toBe(7900);
+    expect(amountToCollect('whatsapp', 'pending', 7900)).toBe(7900);
     expect(amountToCollect('cod', 'paid', 7900)).toBe(0);
-    expect(amountToCollect('manual_baridimob', 'paid', 7900)).toBe(0);
+    expect(amountToCollect('whatsapp', 'paid', 7900)).toBe(0);
     expect(amountToCollect('chargily', 'paid', 7900)).toBe(0);
     expect(amountToCollect(null, null, 7900)).toBe(7900);
   });
 
-  it('never asks the courier for cash on an unverified prepaid order; it warns instead', () => {
-    expect(amountToCollect('manual_baridimob', 'awaiting_verification', 7900)).toBe(0);
-    expect(slipPaymentWarning('manual_baridimob', 'awaiting_verification')).toBe(true);
+  it('never asks the courier for cash on an unpaid card order; it warns instead', () => {
+    expect(amountToCollect('chargily', 'pending', 7900)).toBe(0);
     expect(slipPaymentWarning('chargily', 'pending')).toBe(true);
-    expect(slipPaymentWarning('manual_baridimob', 'paid')).toBe(false);
+    expect(slipPaymentWarning('chargily', 'failed')).toBe(true);
+    expect(slipPaymentWarning('chargily', 'paid')).toBe(false);
+    expect(slipPaymentWarning('cod', 'pending')).toBe(false);
+    expect(slipPaymentWarning('whatsapp', 'pending')).toBe(false);
+  });
+
+  it('never asks the courier for cash on an unverified prepaid order; it warns instead', () => {
+    expect(amountToCollect('chargily', 'awaiting_verification', 7900)).toBe(0);
+    expect(slipPaymentWarning('chargily', 'awaiting_verification')).toBe(true);
+    expect(slipPaymentWarning('chargily', 'pending')).toBe(true);
+    expect(slipPaymentWarning('chargily', 'paid')).toBe(false);
     expect(slipPaymentWarning('cod', 'pending')).toBe(false);
   });
 });

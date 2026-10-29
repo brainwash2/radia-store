@@ -17,17 +17,11 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('next/cache', () => ({ revalidatePath: (...args: unknown[]) => mockRevalidate(...args) }));
 
-import {
-  approvePaymentAction,
-  rejectPaymentAction,
-  transitionOrderAction,
-} from '@/lib/actions/admin-orders';
+import { transitionOrderAction } from "@/lib/actions/admin-orders";
 import { UnauthorizedError } from '@/lib/auth/require-user';
 
 const ADMIN_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
-const PAYMENT_ID = '22222222-2222-4222-8222-222222222222';
-const PROOF = `${ORDER_ID}/abc-123`;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -46,8 +40,6 @@ const validTransition = { orderId: ORDER_ID, expectedFrom: 'new', to: 'confirmed
 describe('authorization (every action)', () => {
   const calls: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
     ['transitionOrderAction', () => transitionOrderAction(validTransition)],
-    ['approvePaymentAction', () => approvePaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF })],
-    ['rejectPaymentAction', () => rejectPaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF, reason: 'Montant incorrect' })],
   ];
 
   for (const [name, call] of calls) {
@@ -75,7 +67,6 @@ describe('authorization (every action)', () => {
   it('authorization is checked before parsing: garbage input from an anonymous caller is just "unauthorized"', async () => {
     mockRequireAdmin.mockRejectedValue(new UnauthorizedError('unauthenticated'));
     await expect(transitionOrderAction({ nonsense: true })).resolves.toMatchObject({ errorCode: 'unauthorized' });
-    await expect(approvePaymentAction(null)).resolves.toMatchObject({ errorCode: 'unauthorized' });
   });
 });
 
@@ -163,53 +154,4 @@ describe('transitionOrderAction', () => {
   });
 });
 
-describe('payment review actions', () => {
-  it('approve: validates input, then sends the proof the admin saw', async () => {
-    await expect(approvePaymentAction({ paymentId: 'x', proofPath: PROOF })).resolves.toMatchObject({ errorCode: 'invalid_input' });
-    await expect(approvePaymentAction({ paymentId: PAYMENT_ID })).resolves.toMatchObject({ errorCode: 'invalid_input' });
-    expect(mockRpc).not.toHaveBeenCalled();
 
-    mockRpc.mockResolvedValue({ data: { payment_status: 'paid', order_status: 'confirmed' }, error: null });
-    const result = await approvePaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF, actor: 'evil-id' });
-    expect(result).toEqual({ ok: true, data: { paymentStatus: 'paid', orderStatus: 'confirmed' } });
-
-    const [fn, args] = mockRpc.mock.calls[0] as [string, Record<string, unknown>];
-    expect(fn).toBe('admin_review_payment');
-    expect(args).toEqual({
-      p_payment_id: PAYMENT_ID,
-      p_approve: true,
-      p_actor: ADMIN_ID,
-      p_reason: null,
-      p_expected_proof_path: PROOF,
-    });
-  });
-
-  it('approve: a proof replaced meanwhile surfaces as proof_changed', async () => {
-    mockRpc.mockResolvedValue({ data: null, error: { message: 'proof_changed' } });
-    await expect(approvePaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF })).resolves.toMatchObject({
-      ok: false,
-      errorCode: 'proof_changed',
-    });
-    expect(mockRevalidate).not.toHaveBeenCalled();
-  });
-
-  it('reject: a reason is mandatory (no database call without one)', async () => {
-    for (const reason of ['', '  ', 'ab']) {
-      await expect(rejectPaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF, reason })).resolves.toMatchObject({
-        ok: false,
-        errorCode: 'reason_required',
-      });
-    }
-    await expect(rejectPaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF })).resolves.toMatchObject({
-      errorCode: 'invalid_input',
-    });
-    expect(mockRpc).not.toHaveBeenCalled();
-  });
-
-  it('reject: sends approve=false with the trimmed reason', async () => {
-    mockRpc.mockResolvedValue({ data: { payment_status: 'failed', order_status: 'new' }, error: null });
-    const result = await rejectPaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF, reason: '  Montant illisible ' });
-    expect(result).toEqual({ ok: true, data: { paymentStatus: 'failed', orderStatus: 'new' } });
-    expect(mockRpc.mock.calls[0][1]).toMatchObject({ p_approve: false, p_reason: 'Montant illisible', p_actor: ADMIN_ID });
-  });
-});

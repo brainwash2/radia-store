@@ -10,6 +10,7 @@ for (const locale of ['fr', 'ar'] as const) {
     await page.locator('select[name="wilayaCode"]').selectOption('31');
     await page.locator('input[name="commune"]').fill('Bir El Djir');
     await page.locator('textarea[name="address"]').fill('4 Rue de Test');
+      await page.getByTestId("payment-cod").click();
     await page.locator('form button[type="submit"]').click();
     await expect(page).toHaveURL(/\/order-confirmation\?t=/);
     const confirmationUrl = page.url();

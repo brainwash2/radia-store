@@ -38,3 +38,22 @@ for (const locale of ['fr', 'ar'] as const) {
     });
   });
 }
+
+for (const locale of ['fr', 'ar'] as const) {
+  test.describe(`Accessibility — checkout with items — ${locale.toUpperCase()}`, () => {
+    for (const method of ['chargily', 'whatsapp', 'cod'] as const) {
+      test(`no serious/critical violations with ${method} selected`, async ({ page }) => {
+        await page.goto(`/${locale}/product/robe-florale-cream`); await page.locator('button:has-text("Ajouter au panier"), button:has-text("أضف إلى السلة")').first().click(); await page.goto(`/${locale}/checkout`); await expect(page.getByTestId('payment-chargily')).toBeVisible(); await page.getByTestId(`payment-${method}`).click();
+        const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+        const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+        if (blocking.length > 0) { console.log(JSON.stringify(blocking.map((v) => ({ id: v.id, help: v.help, nodes: v.nodes.length })), null, 2)); }
+        expect(blocking).toEqual([]);
+      });
+    }
+    test('the payment options are a labelled radio group reachable by keyboard', async ({ page }) => {
+      await page.goto(`/${locale}/product/robe-florale-cream`); await page.locator('button:has-text("Ajouter au panier"), button:has-text("أضف إلى السلة")').first().click(); await page.goto(`/${locale}/checkout`);
+      await expect(page.getByRole('group', { name: /Paiement|طريقة الدفع/ })).toBeVisible(); await expect(page.getByRole('radio')).toHaveCount(3);
+      await page.getByRole('radio').first().focus(); await page.keyboard.press('ArrowDown'); await expect(page.getByRole('radio').nth(1)).toBeChecked();
+    });
+  });
+}

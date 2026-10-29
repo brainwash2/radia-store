@@ -2,8 +2,6 @@ import { notFound } from 'next/navigation';
 import { MessageCircle, Phone, Printer } from 'lucide-react';
 import { Link } from '@/i18n/routing';
 import { OrderStatusActions } from '@/components/admin/order-status-actions';
-import { PaymentReviewActions } from '@/components/admin/payment-review-actions';
-import { ProofViewer } from '@/components/admin/proof-viewer';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
 import { requireAdminPage } from '@/lib/admin/guard';
 import { getAdminOrder } from '@/lib/admin/orders';
@@ -36,41 +34,15 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function PaymentBlock({ payment, publicId }: { payment: AdminPayment; publicId: string }) {
-  const awaitingReview = payment.method === 'manual_baridimob' && payment.status === 'awaiting_verification';
-
+function PaymentBlock({ payment }: { payment: AdminPayment }) {
   return (
-    <div className="space-y-4">
-      <dl className="divide-y divide-border">
-        <Row label="Moyen">{PAYMENT_METHOD_LABELS_FR[payment.method]}</Row>
-        <Row label="Statut">
-          <PaymentStatusBadge status={payment.status} />
-        </Row>
-        <Row label="Montant">{formatPrice(payment.amount)}</Row>
-        {payment.externalRef ? <Row label="Référence">{payment.externalRef}</Row> : null}
-        {payment.verifiedAt ? <Row label="Vérifié le">{formatDateTime(payment.verifiedAt)}</Row> : null}
-        {payment.rejectReason ? <Row label="Motif du rejet">{payment.rejectReason}</Row> : null}
-      </dl>
-
-      {payment.method === 'manual_baridimob' ? (
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">Justificatif</h3>
-          {payment.proofPath ? <ProofViewer proof={payment.proof} /> : (
-            <p className="text-sm text-muted-foreground">
-              En attente du justificatif : le client n’a pas encore envoyé son reçu BaridiMob.
-            </p>
-          )}
-          {awaitingReview && payment.proofPath && payment.proof?.url ? (
-            <PaymentReviewActions
-              paymentId={payment.id}
-              proofPath={payment.proofPath}
-              amount={payment.amount}
-              publicId={publicId}
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+    <dl className="divide-y divide-border">
+      <Row label="Moyen">{PAYMENT_METHOD_LABELS_FR[payment.method]}</Row>
+      <Row label="Statut"><PaymentStatusBadge status={payment.status} /></Row>
+      <Row label="Montant">{formatPrice(payment.amount)}</Row>
+      {payment.externalRef ? <Row label="Référence">{payment.externalRef}</Row> : null}
+      {payment.verifiedAt ? <Row label="Vérifié le">{formatDateTime(payment.verifiedAt)}</Row> : null}
+    </dl>
   );
 }
 
@@ -265,7 +237,7 @@ export default async function AdminOrderDetailPage({ params }: Props) {
                         {index === 0 ? 'Paiement en cours' : 'Paiement précédent'}
                       </p>
                     ) : null}
-                    <PaymentBlock payment={p} publicId={order.publicId} />
+                    <PaymentBlock payment={p} />
                   </div>
                 ))}
               </div>

@@ -71,8 +71,8 @@ describe('order status transition matrix', () => {
 });
 
 describe('prepaid orders cannot be confirmed before the payment is verified', () => {
-  it('blocks BaridiMob and Chargily until paid', () => {
-    for (const method of ['manual_baridimob', 'chargily'] as const) {
+  it('blocks Chargily until paid', () => {
+    for (const method of ['chargily'] as const) {
       for (const status of ['pending', 'awaiting_verification', 'failed', 'refunded'] as const) {
         expect(confirmationBlockedByPayment(method, status), `${method}/${status}`).toBe(true);
       }
@@ -83,6 +83,7 @@ describe('prepaid orders cannot be confirmed before the payment is verified', ()
   it('never blocks cash on delivery, nor an order without payment data', () => {
     for (const status of ['pending', 'awaiting_verification', 'paid', 'failed', 'refunded'] as const) {
       expect(confirmationBlockedByPayment('cod', status)).toBe(false);
+      expect(confirmationBlockedByPayment('whatsapp', status)).toBe(false);
     }
     expect(confirmationBlockedByPayment(null, null)).toBe(false);
   });

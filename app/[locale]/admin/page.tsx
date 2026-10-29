@@ -41,9 +41,9 @@ export default async function AdminDashboardPage() {
 
       <section aria-labelledby="todo-title" className="space-y-3">
         <h2 id="todo-title" className="font-serif text-xl">À traiter</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <MetricCard label="À confirmer" value={String(m.pendingConfirmations)} hint="Nouvelles commandes" href="/admin/orders?status=new" tone="attention" emphasize={m.pendingConfirmations > 0} />
-          <MetricCard label="Justificatifs à vérifier" value={String(m.proofsToVerify)} hint={m.awaitingProof > 0 ? `${m.awaitingProof} en attente d’envoi par le client` : 'BaridiMob'} href="/admin/payments" tone="attention" emphasize={m.proofsToVerify > 0} />
+          
           <MetricCard label="À expédier" value={String(m.ordersByStatus.confirmed)} hint="Commandes confirmées" href="/admin/orders?status=confirmed" />
           <MetricCard label="Stock faible" value={String(m.lowStockCount)} hint={`${m.lowStockThreshold} unités ou moins`} href="/admin/products" tone="attention" emphasize={m.lowStockCount > 0} />
         </div>
