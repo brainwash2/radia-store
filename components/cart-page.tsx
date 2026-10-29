@@ -58,12 +58,13 @@ export function CartPage() {
           const r = map.get(l.variantId);
           const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
           const path = r?.products.product_images?.[0]?.path;
+          const imageUrl = path ? (path.startsWith("http") ? path : `${baseUrl}/storage/v1/object/public/product-images/${path}`) : "/placeholder.png";
           return {
             variantId: l.variantId,
             quantity: l.quantity,
             name: r?.products.name_fr ?? l.variantId.slice(0, 8),
             price: r ? (r.products.sale_price ?? r.products.price) : 0,
-            image: path ? `${baseUrl}/storage/v1/object/public/product-images/${path}` : "/placeholder.png",
+            image: imageUrl,
             size: r?.size ?? "",
             colorName: r?.color_name_fr ?? "",
           };
