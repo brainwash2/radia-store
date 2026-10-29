@@ -73,7 +73,8 @@ export async function createChargilyCheckoutAction(token: string): Promise<Charg
     const { error: attachError } = await supabase.rpc('attach_chargily_checkout', { p_order_id: order.id, p_checkout_id: checkout.id });
     if (attachError) { logger.error(attachError.message, { area: 'chargily.attach' }); return { ok: false, error: 'unavailable' }; }
     return { ok: true, checkoutUrl: checkout.checkout_url };
-  } catch (err) {
+  } catch (err: any) {
+    console.error('[chargily] API Error Payload:', JSON.stringify(err.response?.data || err.message || err, null, 2));
     logger.error(err, { area: 'chargily.checkout' });
     return { ok: false, error: 'unavailable' };
   }
