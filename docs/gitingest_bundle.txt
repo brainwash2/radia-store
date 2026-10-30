@@ -51,8 +51,6 @@ Directory structure:
     │   │   │   │       ├── page.tsx
     │   │   │   │       └── print/
     │   │   │   │           └── page.tsx
-    │   │   │   ├── payments/
-    │   │   │   │   └── page.tsx
     │   │   │   ├── products/
     │   │   │   │   └── page.tsx
     │   │   │   ├── shipping/
@@ -93,7 +91,6 @@ Directory structure:
     │   ├── home-content.tsx
     │   ├── product-card.tsx
     │   ├── product-detail.tsx
-    │   ├── proof-upload-form.tsx
     │   ├── shop-client.tsx
     │   ├── site-footer.tsx
     │   ├── site-header.tsx
@@ -114,10 +111,8 @@ Directory structure:
     │   │   ├── metric-card.tsx
     │   │   ├── order-filters.tsx
     │   │   ├── order-status-actions.tsx
-    │   │   ├── payment-review-actions.tsx
     │   │   ├── print-button.tsx
     │   │   ├── product-form-dialog.tsx
-    │   │   ├── proof-viewer.tsx
     │   │   ├── shipping-rates-table.tsx
     │   │   ├── status-badge.tsx
     │   │   └── users-table.tsx
@@ -151,7 +146,7 @@ Directory structure:
     │   │   ├── admin-shipping.ts
     │   │   ├── admin-users.ts
     │   │   ├── auth.ts
-    │   │   ├── baridimob.ts
+    │   │   ├── chargily.ts
     │   │   ├── checkout.ts
     │   │   └── customer-account.ts
     │   ├── admin/
@@ -165,6 +160,7 @@ Directory structure:
     │   │   └── users.ts
     │   ├── auth/
     │   │   ├── admin.ts
+    │   │   ├── client-ip.ts
     │   │   ├── otp.ts
     │   │   ├── rate-limit.test.ts
     │   │   ├── rate-limit.ts
@@ -185,9 +181,13 @@ Directory structure:
     │   ├── orders/
     │   │   ├── confirmation-token.ts
     │   │   ├── errors.ts
-    │   │   └── transitions.ts
+    │   │   ├── transitions.ts
+    │   │   └── whatsapp.ts
     │   ├── otp/
     │   │   └── sender.ts
+    │   ├── payments/
+    │   │   ├── chargily-client.ts
+    │   │   └── chargily-mode.ts
     │   ├── products/
     │   │   ├── queries.test.ts
     │   │   ├── queries.ts
@@ -234,7 +234,9 @@ Directory structure:
     │   │   ├── 0022_fix_service_role_grants.sql
     │   │   ├── 0023_step7_gaps.sql
     │   │   ├── 0024_customer_account.sql
-    │   │   └── 0025_fix_step8_grants.sql
+    │   │   ├── 0025_fix_step8_grants.sql
+    │   │   ├── 0026_payment_pivot.sql
+    │   │   └── 0027_fix_rpc_columns.sql
     │   └── tests/
     │       └── database/
     │           ├── 01_anon.test.sql
@@ -243,25 +245,25 @@ Directory structure:
     │           ├── 04_rpcs.test.sql
     │           ├── 05_schema_rules.test.sql
     │           ├── 06_admin_ops.test.sql
-    │           └── 07_create_order_atomic.test.sql
+    │           ├── 07_create_order_atomic.test.sql
+    │           └── 08_payment_pivot.test.sql
     ├── tests/
     │   ├── e2e/
     │   │   ├── a11y.spec.ts
     │   │   ├── account-otp-claim.spec.ts
     │   │   ├── auth.spec.ts
+    │   │   ├── checkout-chargily.spec.ts
     │   │   ├── checkout-cod.spec.ts
     │   │   ├── guest-tracking.spec.ts
     │   │   ├── product.spec.ts
-    │   │   ├── shop.spec.ts
-    │   │   └── helpers/
-    │   │       └── seed-order.ts
+    │   │   └── shop.spec.ts
     │   └── unit/
     │       ├── admin-actions.test.ts
     │       ├── admin-orders-lib.test.ts
     │       ├── admin-products-soft-delete.test.ts
-    │       ├── baridimob.test.ts
     │       ├── chargily-webhook.test.ts
     │       ├── checkout.test.ts
+    │       ├── messages.test.ts
     │       ├── secrets-token.test.ts
     │       ├── transitions.test.ts
     │       └── auth/
@@ -446,6 +448,7 @@ FILE: package.json
     "bundle": "bash scripts/generate-bundle.sh"
   },
   "dependencies": {
+    "@chargily/chargily-pay": "^2.1.0",
     "@hookform/resolvers": "^3.10.0",
     "@radix-ui/react-dialog": "^1.3.1",
     "@radix-ui/react-slot": "^1.5.0",
@@ -1642,9 +1645,9 @@ export default async function AdminDashboardPage() {
 
       <section aria-labelledby="todo-title" className="space-y-3">
         <h2 id="todo-title" className="font-serif text-xl">À traiter</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <MetricCard label="À confirmer" value={String(m.pendingConfirmations)} hint="Nouvelles commandes" href="/admin/orders?status=new" tone="attention" emphasize={m.pendingConfirmations > 0} />
-          <MetricCard label="Justificatifs à vérifier" value={String(m.proofsToVerify)} hint={m.awaitingProof > 0 ? `${m.awaitingProof} en attente d’envoi par le client` : 'BaridiMob'} href="/admin/payments" tone="attention" emphasize={m.proofsToVerify > 0} />
+          
           <MetricCard label="À expédier" value={String(m.ordersByStatus.confirmed)} hint="Commandes confirmées" href="/admin/orders?status=confirmed" />
           <MetricCard label="Stock faible" value={String(m.lowStockCount)} hint={`${m.lowStockThreshold} unités ou moins`} href="/admin/products" tone="attention" emphasize={m.lowStockCount > 0} />
         </div>
@@ -1822,8 +1825,6 @@ import { notFound } from 'next/navigation';
 import { MessageCircle, Phone, Printer } from 'lucide-react';
 import { Link } from '@/i18n/routing';
 import { OrderStatusActions } from '@/components/admin/order-status-actions';
-import { PaymentReviewActions } from '@/components/admin/payment-review-actions';
-import { ProofViewer } from '@/components/admin/proof-viewer';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
 import { requireAdminPage } from '@/lib/admin/guard';
 import { getAdminOrder } from '@/lib/admin/orders';
@@ -1856,41 +1857,15 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function PaymentBlock({ payment, publicId }: { payment: AdminPayment; publicId: string }) {
-  const awaitingReview = payment.method === 'manual_baridimob' && payment.status === 'awaiting_verification';
-
+function PaymentBlock({ payment }: { payment: AdminPayment }) {
   return (
-    <div className="space-y-4">
-      <dl className="divide-y divide-border">
-        <Row label="Moyen">{PAYMENT_METHOD_LABELS_FR[payment.method]}</Row>
-        <Row label="Statut">
-          <PaymentStatusBadge status={payment.status} />
-        </Row>
-        <Row label="Montant">{formatPrice(payment.amount)}</Row>
-        {payment.externalRef ? <Row label="Référence">{payment.externalRef}</Row> : null}
-        {payment.verifiedAt ? <Row label="Vérifié le">{formatDateTime(payment.verifiedAt)}</Row> : null}
-        {payment.rejectReason ? <Row label="Motif du rejet">{payment.rejectReason}</Row> : null}
-      </dl>
-
-      {payment.method === 'manual_baridimob' ? (
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">Justificatif</h3>
-          {payment.proofPath ? <ProofViewer proof={payment.proof} /> : (
-            <p className="text-sm text-muted-foreground">
-              En attente du justificatif : le client n’a pas encore envoyé son reçu BaridiMob.
-            </p>
-          )}
-          {awaitingReview && payment.proofPath && payment.proof?.url ? (
-            <PaymentReviewActions
-              paymentId={payment.id}
-              proofPath={payment.proofPath}
-              amount={payment.amount}
-              publicId={publicId}
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+    <dl className="divide-y divide-border">
+      <Row label="Moyen">{PAYMENT_METHOD_LABELS_FR[payment.method]}</Row>
+      <Row label="Statut"><PaymentStatusBadge status={payment.status} /></Row>
+      <Row label="Montant">{formatPrice(payment.amount)}</Row>
+      {payment.externalRef ? <Row label="Référence">{payment.externalRef}</Row> : null}
+      {payment.verifiedAt ? <Row label="Vérifié le">{formatDateTime(payment.verifiedAt)}</Row> : null}
+    </dl>
   );
 }
 
@@ -2085,7 +2060,7 @@ export default async function AdminOrderDetailPage({ params }: Props) {
                         {index === 0 ? 'Paiement en cours' : 'Paiement précédent'}
                       </p>
                     ) : null}
-                    <PaymentBlock payment={p} publicId={order.publicId} />
+                    <PaymentBlock payment={p} />
                   </div>
                 ))}
               </div>
@@ -2293,144 +2268,6 @@ export default async function AdminOrderPrintPage({ params }: Props) {
           <Bi label={SLIP_LABELS.thanks} />
         </footer>
       </article>
-    </div>
-  );
-}
-
-
-
-================================================
-FILE: app/[locale]/admin/payments/page.tsx
-================================================
-import { MessageCircle } from 'lucide-react';
-import { Link } from '@/i18n/routing';
-import { PaymentReviewActions } from '@/components/admin/payment-review-actions';
-import { ProofViewer } from '@/components/admin/proof-viewer';
-import { OrderStatusBadge } from '@/components/admin/status-badge';
-import { requireAdminPage } from '@/lib/admin/guard';
-import { listProofQueue } from '@/lib/admin/orders';
-import { formatDateTime, formatPhone, toInternationalPhone } from '@/lib/admin/format';
-import type { ProofQueueItem } from '@/lib/admin/types';
-import { formatPrice, generateWhatsAppUrl } from '@/lib/format';
-
-function Section({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
-  return (
-    <section className="space-y-3">
-      <h2 className="font-serif text-xl">
-        {title} <span className="text-base text-muted-foreground">({count})</span>
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-function Customer({ item }: { item: ProofQueueItem }) {
-  return (
-    <div className="min-w-0">
-      <Link href={`/admin/orders/${item.publicId}`} className="font-mono text-xs text-primary underline-offset-4 hover:underline">
-        {item.publicId}
-      </Link>
-      <p className="truncate font-medium">{item.customerName}</p>
-      <p className="text-sm text-muted-foreground">
-        {formatPhone(item.phone)} · {item.wilayaName}
-      </p>
-    </div>
-  );
-}
-
-export default async function AdminPaymentsPage() {
-  await requireAdminPage();
-  const queue = await listProofQueue();
-
-  return (
-    <div className="space-y-10">
-      <header>
-        <h1 className="font-serif text-3xl md:text-4xl">Paiements BaridiMob</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Vérifiez chaque reçu (montant, bénéficiaire, date) avant d’approuver. Les liens des justificatifs expirent après 5 minutes :
-          rechargez la page si une image ne s’affiche plus.
-        </p>
-      </header>
-
-      <Section title="À vérifier" count={queue.toVerify.length}>
-        {queue.toVerify.length === 0 ? (
-          <p className="rounded-md border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">
-            Aucun justificatif en attente de vérification.
-          </p>
-        ) : (
-          <ul className="space-y-4">
-            {queue.toVerify.map((item) => (
-              <li key={item.paymentId} className="grid gap-4 rounded-md border border-border bg-card p-4 shadow-sm md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:p-6">
-                <div className="space-y-3">
-                  <Customer item={item} />
-                  <p className="font-serif text-2xl">{formatPrice(item.amount)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Reçu envoyé le {formatDateTime(item.uploadedAt)} · commande <OrderStatusBadge status={item.orderStatus} />
-                  </p>
-                  {item.proofPath && item.proof?.url ? (
-                    <PaymentReviewActions
-                      paymentId={item.paymentId}
-                      proofPath={item.proofPath}
-                      amount={item.amount}
-                      publicId={item.publicId}
-                    />
-                  ) : null}
-                </div>
-                <ProofViewer proof={item.proof} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-
-      <Section title="En attente de justificatif" count={queue.awaitingProof.length}>
-        {queue.awaitingProof.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Aucune commande n’attend de reçu.</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-md border border-border bg-card shadow-sm">
-            {queue.awaitingProof.map((item) => (
-              <li key={item.paymentId} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <Customer item={item} />
-                <div className="flex items-center gap-3">
-                  <span className="font-medium tabular-nums">{formatPrice(item.amount)}</span>
-                  <a
-                    href={generateWhatsAppUrl(
-                      toInternationalPhone(item.phone),
-                      `Bonjour ${item.customerName}, nous attendons le reçu BaridiMob de votre commande ${item.publicId} (${formatPrice(item.amount)}).`,
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border px-3 text-sm hover:bg-secondary"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Relancer
-                  </a>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-
-      <Section title="Rejetés récemment" count={queue.rejected.length}>
-        {queue.rejected.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Aucun rejet récent.</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-md border border-border bg-card shadow-sm">
-            {queue.rejected.map((item) => (
-              <li key={item.paymentId} className="space-y-1 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Customer item={item} />
-                  <span className="text-xs text-muted-foreground">
-                    {item.reviewedAt ? `Rejeté le ${formatDateTime(item.reviewedAt)}` : 'Rejeté'}
-                  </span>
-                </div>
-                {item.rejectReason ? <p className="text-sm">Motif : {item.rejectReason}</p> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
     </div>
   );
 }
@@ -2880,105 +2717,67 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { MissingSecretError, requireSecret } from "@/lib/auth/secrets";
+import { getChargilyMode } from "@/lib/payments/chargily-mode";
 
-/**
- * Chargily Pay webhook.
- *
- * Step 7 patches over the Step 6 version:
- *  - fail-closed secret: no more `|| "dev-secret"` (a missing env var used to make
- *    every webhook forgeable with a publicly known key),
- *  - malformed JSON / unexpected shape -> 400 instead of an unhandled 500,
- *  - the whole write path (event row + payment + order + status history + audit) is ONE
- *    Postgres transaction: `process_chargily_event` (migration 0019). Previously the event
- *    was inserted BEFORE processing, so a failure in between left it recorded and every
- *    retry was dropped as a "duplicate": a paid order stayed unpaid,
- *  - for payment events the amount is mandatory and must match exactly (it used to be
- *    skipped when absent).
- */
-
+const MAX_BODY_BYTES = 64 * 1024;
 const PAID_EVENT_TYPES: ReadonlySet<string> = new Set(["checkout.paid", "payment.succeeded"]);
+const metadataRecord = z.record(z.string(), z.unknown());
 
-const eventSchema = z
-  .object({
-    id: z.string().min(1).max(200),
-    type: z.string().min(1).max(100),
-    data: z
-      .object({
-        amount: z.number().int().optional(),
-        metadata: z.record(z.string(), z.unknown()).nullable().optional(),
-      })
-      .passthrough()
-      .optional(),
-  })
-  .passthrough();
+const eventSchema = z.object({
+  id: z.string().min(1).max(200), type: z.string().min(1).max(100), livemode: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
+  data: z.object({ id: z.string().min(1).max(200).optional(), amount: z.number().int().optional(), metadata: z.union([metadataRecord, z.array(metadataRecord)]).nullable().optional() }).passthrough().optional(),
+}).passthrough();
 
 const rpcResultSchema = z.object({ duplicate: z.boolean().optional() }).passthrough();
 
-function json(body: Record<string, unknown>, status = 200): NextResponse {
-  return NextResponse.json(body, { status });
-}
-
+function json(body: Record<string, unknown>, status = 200): NextResponse { return NextResponse.json(body, { status }); }
 function signatureMatches(raw: string, given: string, secret: string): boolean {
   const expected = createHmac("sha256", secret).update(raw).digest("hex");
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
+  const a = Buffer.from(given); const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+function readOrderId(metadata: unknown): string | undefined {
+  const candidates: unknown[] = Array.isArray(metadata) ? metadata : [metadata];
+  for (const c of candidates) { if (typeof c === "object" && c !== null && "order_id" in c) { const parsed = z.string().uuid().safeParse((c as Record<string, unknown>).order_id); if (parsed.success) return parsed.data; } }
+  return undefined;
 }
 
 export async function POST(req: NextRequest) {
   let secret: string;
-  try {
-    secret = requireSecret("CHARGILY_SECRET_KEY");
-  } catch (err) {
-    if (err instanceof MissingSecretError) {
-      console.error("[chargily] CHARGILY_SECRET_KEY is missing: refusing all webhooks");
-      return json({ error: "server_misconfigured" }, 500);
-    }
-    throw err;
-  }
-
-  // Verify the signature on the RAW body, before parsing anything.
+  try { secret = requireSecret("CHARGILY_SECRET_KEY"); } catch (err) { if (err instanceof MissingSecretError) { console.error("[chargily] CHARGILY_SECRET_KEY is missing: refusing all webhooks"); return json({ error: "server_misconfigured" }, 500); } throw err; }
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return json({ error: "too large" }, 413);
   const raw = await req.text();
-  const sig = req.headers.get("x-chargily-signature") ?? req.headers.get("signature") ?? "";
+  if (raw.length > MAX_BODY_BYTES) return json({ error: "too large" }, 413);
+  const sig = req.headers.get("signature") ?? req.headers.get("x-chargily-signature") ?? "";
   if (!signatureMatches(raw, sig, secret)) return json({ error: "invalid signature" }, 401);
 
   let body: unknown;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    return json({ error: "invalid json" }, 400);
-  }
+  try { body = JSON.parse(raw); } catch { return json({ error: "invalid json" }, 400); }
   const parsed = eventSchema.safeParse(body);
   if (!parsed.success) return json({ error: "invalid event" }, 400);
   const event = parsed.data;
 
-  const isPaidEvent = PAID_EVENT_TYPES.has(event.type);
-  const orderIdParsed = z.string().uuid().safeParse(event.data?.metadata?.order_id);
-  const amount = event.data?.amount;
-
-  if (isPaidEvent && (!orderIdParsed.success || amount === undefined)) {
-    return json({ error: "missing order or amount" }, 400);
+  if (event.livemode !== undefined) {
+    const eventIsLive = event.livemode === true || event.livemode === "true";
+    if (eventIsLive !== (getChargilyMode() === "live")) return json({ ok: true, ignored: "mode_mismatch" });
   }
+
+  const isPaidEvent = PAID_EVENT_TYPES.has(event.type);
+  const orderId = readOrderId(event.data?.metadata);
+  const amount = event.data?.amount;
+  if (isPaidEvent && (orderId === undefined || amount === undefined)) return json({ error: "missing order or amount" }, 400);
 
   const supabase = createSupabaseServiceRoleClient();
   const { data, error } = await supabase.rpc("process_chargily_event", {
-    p_event_id: event.id,
-    p_event_type: event.type,
-    p_order_id: orderIdParsed.success ? orderIdParsed.data : null,
-    p_amount: isPaidEvent ? (amount ?? null) : null,
-    p_payload: parsed.data,
+    p_event_id: event.id, p_event_type: event.type, p_order_id: orderId ?? null, p_amount: isPaidEvent ? (amount ?? null) : null, p_payload: parsed.data, p_checkout_id: event.data?.id ?? null,
   });
 
   if (error) {
     const msg = error.message;
-    if (msg.includes("amount_mismatch")) {
-      console.error("[chargily] amount mismatch", { eventId: event.id, got: amount });
-      return json({ error: "amount mismatch" }, 400);
-    }
-    if (msg.includes("order_not_found") || msg.includes("payment_not_found")) {
-      return json({ error: "order not found" }, 404);
-    }
-    // Anything else is ours: 500 so Chargily retries (the event row was rolled back).
+    if (msg.includes("amount_mismatch")) return json({ error: "amount mismatch" }, 400);
+    if (msg.includes("checkout_mismatch")) return json({ error: "checkout mismatch" }, 400);
+    if (msg.includes("invalid_event")) return json({ error: "invalid event" }, 400);
+    if (msg.includes("order_not_found") || msg.includes("payment_not_found")) return json({ error: "order not found" }, 404);
     console.error("[chargily] process_chargily_event failed:", msg);
     return json({ error: "internal" }, 500);
   }
@@ -3053,12 +2852,13 @@ export function CartDrawer() {
           const r = map.get(l.variantId);
           const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
           const path = r?.products.product_images?.[0]?.path;
+          const imageUrl = path ? (path.startsWith("http") ? path : `${baseUrl}/storage/v1/object/public/product-images/${path}`) : "/placeholder.png";
           return {
             variantId: l.variantId,
             quantity: l.quantity,
             name: r?.products.name_fr ?? l.variantId.slice(0, 8),
             price: r ? (r.products.sale_price ?? r.products.price) : 0,
-            image: path ? `${baseUrl}/storage/v1/object/public/product-images/${path}` : "/placeholder.png",
+            image: imageUrl,
             size: r?.size ?? "",
             colorName: r?.color_name_fr ?? "",
           };
@@ -3215,12 +3015,13 @@ export function CartPage() {
           const r = map.get(l.variantId);
           const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
           const path = r?.products.product_images?.[0]?.path;
+          const imageUrl = path ? (path.startsWith("http") ? path : `${baseUrl}/storage/v1/object/public/product-images/${path}`) : "/placeholder.png";
           return {
             variantId: l.variantId,
             quantity: l.quantity,
             name: r?.products.name_fr ?? l.variantId.slice(0, 8),
             price: r ? (r.products.sale_price ?? r.products.price) : 0,
-            image: path ? `${baseUrl}/storage/v1/object/public/product-images/${path}` : "/placeholder.png",
+            image: imageUrl,
             size: r?.size ?? "",
             colorName: r?.color_name_fr ?? "",
           };
@@ -3314,216 +3115,163 @@ export function CartPage() {
 FILE: components/checkout-page.tsx
 ================================================
 "use client";
-
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "@/i18n/routing";
-import { useTranslations } from "next-intl";
-import { BadgeDollarSign, Check, MapPin, Truck } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { BadgeDollarSign, Check, CreditCard, Lock, MapPin, MessageCircle, Truck } from "lucide-react";
 import { checkoutSchema, type CheckoutFormValues } from "@/lib/validation/checkout";
 import { createOrderAction, type CheckoutState } from "@/lib/actions/checkout";
+import { createChargilyCheckoutAction } from "@/lib/actions/chargily";
 import { useCartStore } from "@/lib/cart-store";
 import { formatPrice, isValidAlgerianPhone } from "@/lib/format";
 import type { Wilaya } from "@/lib/types";
-import { getShippingFee } from "@/data/shipping";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
-const INITIAL: CheckoutState = { ok: false };
+type PaymentMethod = CheckoutFormValues["paymentMethod"];
+type Keys = Record<PaymentMethod, string>;
+type ResolvedLine = { variantId: string; quantity: number; name: string; price: number; size: string };
+type VariantRow = { id: string; size: string; products: { name_fr: string; price: number; sale_price: number | null } };
 
-type ResolvedLine = { variantId: string; quantity: number; name: string; price: number; image: string; size: string; colorName: string; };
-type VariantRow = { id: string; size: string; color_name_fr: string; products: { name_fr: string; price: number; sale_price: number | null; product_images: { path: string }[]; }; };
+const INITIAL: CheckoutState = { ok: false };
+const METHODS: readonly PaymentMethod[] = ["chargily", "whatsapp", "cod"];
+const ICONS = { chargily: CreditCard, whatsapp: MessageCircle, cod: BadgeDollarSign } as const;
+
+const COPY = {
+  fr: { payment: "Paiement", recommended: "Recommandé", secureBadge: "Transaction sécurisée, sans stockage de vos données bancaires.", redirecting: "Redirection en cours…", serverChecked: "Prix et livraison vérifiés côté serveur.", methods: { chargily: { title: "Carte CIB / Edahabia", desc: "Paiement en ligne sécurisé via Chargily Pay.", cta: "Payer par carte" }, whatsapp: { title: "Commander via WhatsApp", desc: "Nous enregistrons votre commande, puis vous êtes redirigé vers WhatsApp pour la confirmer avec nous.", cta: "Commander via WhatsApp" }, cod: { title: "Paiement à la livraison", desc: "Payez en espèces à la réception de votre colis. Aucun paiement en ligne requis.", cta: "Confirmer la commande" } } },
+  ar: { payment: "طريقة الدفع", recommended: "موصى به", secureBadge: "معاملة آمنة، دون تخزين بياناتك البنكية.", redirecting: "جارٍ التحويل…", serverChecked: "يتم التحقق من الأسعار والتوصيل على الخادم.", methods: { chargily: { title: "البطاقة البنكية (CIB / الذهبية)", desc: "دفع إلكتروني آمن عبر Chargily Pay.", cta: "الدفع بالبطاقة" }, whatsapp: { title: "الطلب عبر واتساب", desc: "نسجّل طلبك ثم نحوّلك إلى واتساب لتأكيده معنا.", cta: "اطلب عبر واتساب" }, cod: { title: "الدفع عند الاستلام", desc: "ادفع نقداً عند استلام طردك. لا حاجة للدفع عبر الإنترنت.", cta: "تأكيد الطلب" } } },
+} as const;
+
+function makeKeys(): Keys { return { chargily: crypto.randomUUID(), whatsapp: crypto.randomUUID(), cod: crypto.randomUUID() }; }
 
 export function CheckoutPage({ wilayas }: { wilayas: Wilaya[] }) {
   const t = useTranslations("Checkout");
+  const copy = COPY[useLocale() === "ar" ? "ar" : "fr"];
   const router = useRouter();
   const { lines, clear } = useCartStore();
-  const [state, formAction, pending] = useActionState(createOrderAction, INITIAL);
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [state, formAction, actionPending] = useActionState(createOrderAction, INITIAL);
+  const [, startSubmit] = useTransition();
+  const [redirecting, startRedirect] = useTransition();
+  const [keys, setKeys] = useState<Keys | null>(null);
   const [resolved, setResolved] = useState<ResolvedLine[]>([]);
-  const [wilayaQuery, setWilayaQuery] = useState("");
+  const [shipping, setShipping] = useState<number | null>(null);
   const [placed, setPlaced] = useState(false);
+  const handled = useRef<string | null>(null);
 
-  const { register, watch, setValue, formState: { errors } } = useForm<CheckoutFormValues>({
-    resolver: zodResolver(checkoutSchema),
-    defaultValues: {
-      customerName: "", phone: "", wilayaCode: undefined as unknown as number,
-      commune: "", address: "", deliveryType: "home", note: "",
-      paymentMethod: "cod", items: [], honeypot: "", idempotencyKey,
-    },
-    mode: "onBlur",
-  });
+  const { register, watch, setValue, formState: { errors } } = useForm<CheckoutFormValues>({ resolver: zodResolver(checkoutSchema), defaultValues: { customerName: "", phone: "", wilayaCode: undefined as unknown as number, commune: "", address: "", deliveryType: "home", note: "", paymentMethod: "chargily", items: [], honeypot: "" }, mode: "onBlur" });
 
-  const wilayaCode = watch("wilayaCode");
-  const deliveryType = watch("deliveryType");
-  const paymentMethod = watch("paymentMethod");
+  const wilayaCode = watch("wilayaCode"); const deliveryType = watch("deliveryType"); const paymentMethod = watch("paymentMethod"); const busy = actionPending || redirecting;
 
-  useEffect(() => {
-    setValue("items", lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })), { shouldValidate: true });
-    setValue("idempotencyKey", idempotencyKey);
-  }, [lines, setValue, idempotencyKey]);
+  useEffect(() => { setKeys(makeKeys()); }, []);
+  useEffect(() => { setValue("items", lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })), { shouldValidate: true }); }, [lines, setValue]);
 
   useEffect(() => {
     if (lines.length === 0) return;
     const supabase = getSupabaseBrowserClient();
     (async () => {
-      const { data } = await supabase.from("product_variants").select("id, size, color_name_fr, products!inner(name_fr, price, sale_price, product_images(path))").in("id", lines.map((l) => l.variantId));
+      const { data } = await supabase.from("product_variants").select("id, size, products!inner(name_fr, price, sale_price)").in("id", lines.map((l) => l.variantId));
       if (!data) return;
-      const rows = data as unknown as VariantRow[];
-      const map = new Map(rows.map((r) => [r.id, r]));
-      setResolved(
-        lines.map((l) => {
-          const r = map.get(l.variantId);
-          const p = r?.products;
-          return {
-            variantId: l.variantId, quantity: l.quantity,
-            name: p?.name_fr ?? l.variantId.slice(0, 8),
-            price: p ? (p.sale_price ?? p.price) : 0,
-            image: p?.product_images?.[0]?.path ?? "",
-            size: r?.size ?? "", colorName: r?.color_name_fr ?? "",
-          };
-        })
-      );
+      const map = new Map((data as unknown as VariantRow[]).map((r) => [r.id, r]));
+      setResolved(lines.map((l) => { const r = map.get(l.variantId); return { variantId: l.variantId, quantity: l.quantity, size: r?.size ?? "", name: r?.products.name_fr ?? l.variantId.slice(0, 8), price: r ? (r.products.sale_price ?? r.products.price) : 0 }; }));
     })();
   }, [lines]);
 
-  const subtotal = useMemo(() => resolved.reduce((a, r) => a + r.price * r.quantity, 0), [resolved]);
-  const shipping = useMemo(() => {
-    if (!wilayaCode || !deliveryType) return 0;
-    try { return getShippingFee(Number(wilayaCode), deliveryType); } catch { return 0; }
+  useEffect(() => {
+    const code = Number(wilayaCode); if (!code || !deliveryType) { setShipping(null); return; }
+    let cancelled = false;
+    getSupabaseBrowserClient().rpc("get_shipping_fee", { p_wilaya_code: code, p_delivery_type: deliveryType }).then(({ data, error }: { data: unknown; error: unknown }) => { if (!cancelled) setShipping(!error && typeof data === "number" ? data : null); });
+    return () => { cancelled = true; };
   }, [wilayaCode, deliveryType]);
-  const total = subtotal + shipping;
 
-  const filteredWilayas = useMemo(() => {
-    if (!wilayaQuery) return wilayas.slice(0, 8);
-    const q = wilayaQuery.toLowerCase();
-    return wilayas.filter((w) => w.name.toLowerCase().includes(q) || w.arName.includes(wilayaQuery) || String(w.code).includes(q)).slice(0, 8);
-  }, [wilayaQuery, wilayas]);
+  const subtotal = useMemo(() => resolved.reduce((a, r) => a + r.price * r.quantity, 0), [resolved]);
+  const total = subtotal + (shipping ?? 0);
+
+  useEffect(() => { if (!placed && lines.length === 0) router.replace("/cart"); }, [placed, lines.length, router]);
 
   useEffect(() => {
-    if (!placed && lines.length === 0) router.replace("/cart");
-  }, [placed, lines.length, router]);
+    if (!state.ok || !state.token || !state.publicId) return;
+    if (handled.current === state.publicId) return;
+    handled.current = state.publicId;
+    setPlaced(true);
+    const token = state.token;
+    const confirmation = `/order-confirmation?t=${encodeURIComponent(token)}`;
 
-  useEffect(() => {
-    if (state.ok && state.publicId && state.token) {
-      setPlaced(true);
-      clear();
-      sessionStorage.setItem("radiastore-confirmation", JSON.stringify({ publicId: state.publicId, token: state.token }));
-      router.push(`/order-confirmation?t=${encodeURIComponent(state.token)}`);
-    }
+    if (state.paymentMethod === "whatsapp" && state.whatsappUrl) { clear(); window.location.assign(state.whatsappUrl); return; }
+    if (state.paymentMethod === "chargily") { startRedirect(async () => { const result = await createChargilyCheckoutAction(token); clear(); if (result.ok) window.location.assign(result.checkoutUrl); else router.push(`${confirmation}&payment=failed`); }); return; }
+    clear();
+    router.push(confirmation);
   }, [state, clear, router]);
 
-  if (lines.length === 0) return null;
+  const onSubmit = (event: React.FormEvent<HTMLFormElement>) => { event.preventDefault(); const formData = new FormData(event.currentTarget); startSubmit(() => { formAction(formData); }); };
+
+  if (!keys) return null;
+  if (lines.length === 0) return placed ? <p role="status" className="px-4 py-24 text-center text-muted-foreground">{copy.redirecting}</p> : null;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16">
-      <div className="mb-8">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p>
-        <h1 className="font-serif text-4xl">{t("title")}</h1>
-        <p className="mt-2 text-muted-foreground">{t("subtitle")}</p>
-      </div>
+      <div className="mb-8"><p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p><h1 className="font-serif text-4xl">{t("title")}</h1><p className="mt-2 text-muted-foreground">{t("subtitle")}</p></div>
 
-      <form action={formAction} className="grid gap-10 lg:grid-cols-[1fr_380px]">
+      <form onSubmit={onSubmit} className="grid gap-10 lg:grid-cols-[1fr_380px]">
         <input type="text" {...register("honeypot")} tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
-        <input type="hidden" {...register("idempotencyKey")} value={idempotencyKey} />
-        <input type="hidden" {...register("items" as const)} value={JSON.stringify(lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })))} />
+        <input type="hidden" name="idempotencyKey" value={keys[paymentMethod]} />
+        <input type="hidden" name="items" value={JSON.stringify(lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })))} />
+        <input type="hidden" {...register("deliveryType")} />
+        <input type="hidden" {...register("paymentMethod")} />
 
         <div className="space-y-8">
           <section className="rounded-md bg-card p-5 shadow-sm md:p-7">
             <h2 className="mb-6 font-serif text-2xl">{t("customerInfo")}</h2>
             <div className="grid gap-5 sm:grid-cols-2">
-              <label className="space-y-2">
-                <span className="text-sm font-medium">{t("fullName")} *</span>
-                <Input {...register("customerName")} placeholder={t("fullNamePlaceholder")} aria-invalid={!!errors.customerName} />
-                {errors.customerName && <p className="text-xs text-destructive">{errors.customerName.message}</p>}
-              </label>
-              <label className="space-y-2">
-                <span className="text-sm font-medium">{t("phone")} *</span>
-                <Input {...register("phone")} placeholder={t("phonePlaceholder")} type="tel" dir="ltr" aria-invalid={!!errors.phone} />
-                {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
-              </label>
-              <label className="space-y-2">
-                <span className="text-sm font-medium">{t("wilaya")} *</span>
-                <Input placeholder={t("selectWilaya")} value={wilayaQuery} onChange={(e) => setWilayaQuery(e.target.value)} list="wilaya-list" />
-                <datalist id="wilaya-list">
-                  {filteredWilayas.map((w) => <option key={w.code} value={`${w.code} - ${w.name}`} />)}
-                </datalist>
-                <select {...register("wilayaCode", { valueAsNumber: true })} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm">
-                  <option value="">{t("selectWilaya")}</option>
-                  {wilayas.map((w) => <option key={w.code} value={w.code}>{w.code} - {w.name} / {w.arName}</option>)}
-                </select>
-                {errors.wilayaCode && <p className="text-xs text-destructive">{errors.wilayaCode.message}</p>}
-              </label>
-              <label className="space-y-2">
-                <span className="text-sm font-medium">{t("commune")} *</span>
-                <Input {...register("commune")} placeholder={t("communePlaceholder")} aria-invalid={!!errors.commune} />
-                {errors.commune && <p className="text-xs text-destructive">{errors.commune.message}</p>}
-              </label>
-              <label className="space-y-2 sm:col-span-2">
-                <span className="text-sm font-medium">{t("address")} *</span>
-                <textarea {...register("address")} placeholder={t("addressPlaceholder")} className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" aria-invalid={!!errors.address} />
-                {errors.address && <p className="text-xs text-destructive">{errors.address.message}</p>}
-              </label>
-              <div className="sm:col-span-2">
-                <span className="mb-3 block text-sm font-medium">{t("deliveryType")}</span>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <DeliveryOption active={deliveryType === "home"} onClick={() => setValue("deliveryType", "home")} icon={<Truck className="h-5 w-5" />} label={t("homeDelivery")} />
-                  <DeliveryOption active={deliveryType === "desk"} onClick={() => setValue("deliveryType", "desk")} icon={<MapPin className="h-5 w-5" />} label={t("stopDesk")} />
+              <label className="space-y-2"><span className="text-sm font-medium">{t("fullName")} *</span><Input {...register("customerName")} placeholder={t("fullNamePlaceholder")} aria-invalid={!!errors.customerName} />{errors.customerName && <p className="text-xs text-destructive">{errors.customerName.message}</p>}</label>
+              <label className="space-y-2"><span className="text-sm font-medium">{t("phone")} *</span><Input {...register("phone")} placeholder={t("phonePlaceholder")} type="tel" dir="ltr" aria-invalid={!!errors.phone} />{errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}</label>
+              <label className="space-y-2"><span className="text-sm font-medium">{t("wilaya")} *</span><select {...register("wilayaCode", { valueAsNumber: true })} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" aria-invalid={!!errors.wilayaCode}><option value="">{t("selectWilaya")}</option>{wilayas.map((w) => <option key={w.code} value={w.code}>{w.code} - {w.name} / {w.arName}</option>)}</select>{errors.wilayaCode && <p className="text-xs text-destructive">{errors.wilayaCode.message}</p>}</label>
+              <label className="space-y-2"><span className="text-sm font-medium">{t("commune")} *</span><Input {...register("commune")} placeholder={t("communePlaceholder")} aria-invalid={!!errors.commune} />{errors.commune && <p className="text-xs text-destructive">{errors.commune.message}</p>}</label>
+              <label className="space-y-2 sm:col-span-2"><span className="text-sm font-medium">{t("address")} *</span><textarea {...register("address")} placeholder={t("addressPlaceholder")} className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" aria-invalid={!!errors.address} />{errors.address && <p className="text-xs text-destructive">{errors.address.message}</p>}</label>
+              <div className="sm:col-span-2"><span className="mb-3 block text-sm font-medium">{t("deliveryType")}</span><div className="grid gap-3 sm:grid-cols-2"><DeliveryOption active={deliveryType === "home"} onClick={() => setValue("deliveryType", "home")} icon={<Truck className="h-5 w-5" />} label={t("homeDelivery")} /><DeliveryOption active={deliveryType === "desk"} onClick={() => setValue("deliveryType", "desk")} icon={<MapPin className="h-5 w-5" />} label={t("stopDesk")} /></div></div>
+              <label className="space-y-2 sm:col-span-2"><span className="text-sm font-medium">{t("note")}</span><textarea {...register("note")} placeholder={t("notePlaceholder")} className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" /></label>
+
+              <fieldset className="sm:col-span-2">
+                <legend className="mb-3 block text-sm font-medium">{copy.payment} *</legend>
+                <div className="grid gap-3">
+                  {METHODS.map((m) => {
+                    const active = paymentMethod === m; const Icon = ICONS[m];
+                    return (
+                      <label key={m} data-testid={`payment-${m}`} className="block cursor-pointer">
+                        <input type="radio" name="payment-choice" value={m} checked={active} onChange={() => setValue("paymentMethod", m, { shouldDirty: true })} className="peer sr-only" />
+                        <div className={cn("rounded-md border p-4 transition peer-focus-visible:ring-2 peer-focus-visible:ring-ring", active ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-background hover:border-primary/50")}>
+                          <div className="flex items-center gap-3"><Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" /><span className="flex-1 text-sm font-semibold">{copy.methods[m].title}</span>{m === "chargily" && <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground">{copy.recommended}</span>}{active && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}</div>
+                          <p className="mt-2 text-xs text-muted-foreground">{copy.methods[m].desc}</p>
+                          {m === "chargily" && <p className="mt-3 flex items-start gap-2 rounded-md bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900"><Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{copy.secureBadge}</p>}
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
-                <input type="hidden" {...register("deliveryType")} />
-              </div>
-              <label className="space-y-2 sm:col-span-2">
-                <span className="text-sm font-medium">{t("note")}</span>
-                <textarea {...register("note")} placeholder={t("notePlaceholder")} className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-3 text-sm" />
-              </label>
-              <div className="sm:col-span-2">
-                <span className="mb-3 block text-sm font-medium">Paiement *</span>
-                <div className="grid gap-2">
-                  {(["cod", "manual_baridimob", "chargily"] as const).map((m) => (
-                    <label key={m} className={`flex items-center gap-3 rounded-md border p-3 text-sm ${paymentMethod === m ? "border-primary ring-1 ring-primary" : "border-border"}`}>
-                      <input type="radio" value={m} checked={paymentMethod === m} onChange={() => setValue("paymentMethod", m)} />
-                      <span className="font-medium">{m === "cod" ? "Paiement à la livraison (COD)" : m === "manual_baridimob" ? "BaridiMob / CCP (preuve)" : "Chargily Pay (CIB / Edahabia)"}</span>
-                      {paymentMethod === m && <Check className="ms-auto h-4 w-4 text-primary" />}
-                    </label>
-                  ))}
-                </div>
-                <input type="hidden" {...register("paymentMethod")} />
-                {paymentMethod !== "cod" && <p className="mt-2 text-xs text-muted-foreground">{paymentMethod === "manual_baridimob" ? "Vous recevrez un RIP et QR après validation. Preuve à uploader." : "Redirection Chargily sécurisée après création de commande."}</p>}
-              </div>
+              </fieldset>
             </div>
-            {state.error && <p className="mt-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{state.error}</p>}
+            {state.error && <p role="alert" className="mt-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{state.error}</p>}
             {Object.keys(errors).length > 0 && <p className="mt-2 text-xs text-destructive">{t("fillForm")}</p>}
           </section>
 
-          <section className="rounded-md border border-primary/20 bg-primary/5 p-5 md:p-7">
-            <h2 className="flex items-center gap-2 font-serif text-2xl"><BadgeDollarSign className="h-6 w-6 text-primary" />{t("codTitle")}</h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t("codDesc")}</p>
-          </section>
+          {paymentMethod === "cod" && (
+            <section data-testid="cod-info" className="rounded-md border border-primary/20 bg-primary/5 p-5 md:p-7"><h2 className="flex items-center gap-2 font-serif text-2xl"><BadgeDollarSign className="h-6 w-6 text-primary" aria-hidden="true" />{t("codTitle")}</h2><p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t("codDesc")}</p></section>
+          )}
         </div>
 
         <aside className="h-fit rounded-md bg-card p-6 shadow-sm lg:sticky lg:top-24">
           <h2 className="font-serif text-2xl">{t("orderSummary")}</h2>
-          <div className="mt-5 space-y-3">
-            {resolved.map((item) => (
-              <div key={item.variantId} className="flex justify-between gap-3 text-sm">
-                <span className="line-clamp-1 text-muted-foreground">{item.name} · {item.size} × {item.quantity}</span>
-                <span>{formatPrice(item.price * item.quantity)}</span>
-              </div>
-            ))}
-          </div>
+          <div className="mt-5 space-y-3">{resolved.map((item) => <div key={item.variantId} className="flex justify-between gap-3 text-sm"><span className="line-clamp-1 text-muted-foreground">{item.name} · {item.size} × {item.quantity}</span><span>{formatPrice(item.price * item.quantity)}</span></div>)}</div>
           <div className="my-5 border-t border-border" />
-          <div className="space-y-3 text-sm">
-            <div className="flex justify-between"><span className="text-muted-foreground">{t("subtotal")}</span><span>{formatPrice(subtotal)}</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">{t("shipping")}</span><span>{shipping ? formatPrice(shipping) : "—"}</span></div>
-          </div>
+          <div className="space-y-3 text-sm"><div className="flex justify-between"><span className="text-muted-foreground">{t("subtotal")}</span><span>{formatPrice(subtotal)}</span></div><div className="flex justify-between"><span className="text-muted-foreground">{t("shipping")}</span><span>{shipping !== null ? formatPrice(shipping) : "—"}</span></div></div>
           <div className="my-5 border-t border-border" />
           <div className="flex justify-between text-lg font-semibold"><span>{t("total")}</span><span className="text-primary">{formatPrice(total)}</span></div>
-          <p className="mt-2 text-xs text-muted-foreground">Prix vérifié côté serveur. Livraison calculée depuis la DB.</p>
-          <Button type="submit" className="mt-6 w-full" size="lg" disabled={pending}>
-            {pending ? (t("placingOrder") ?? "Traitement...") : t("placeOrder")}
-          </Button>
+          <p className="mt-2 text-xs text-muted-foreground">{copy.serverChecked}</p>
+          <Button type="submit" className="mt-6 w-full" size="lg" disabled={busy}>{busy ? t("processing") : copy.methods[paymentMethod].cta}</Button>
+          {redirecting && <p role="status" className="mt-3 text-center text-xs text-muted-foreground">{copy.redirecting}</p>}
           {watch("phone") && !isValidAlgerianPhone(watch("phone") ?? "") && <p className="mt-2 text-center text-xs text-destructive">{t("invalidPhone")}</p>}
         </aside>
       </form>
@@ -3532,11 +3280,7 @@ export function CheckoutPage({ wilayas }: { wilayas: Wilaya[] }) {
 }
 
 function DeliveryOption({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
-  return (
-    <button type="button" onClick={onClick} className={`flex min-h-14 items-center gap-3 rounded-md border p-4 text-start transition ${active ? "border-primary bg-background ring-1 ring-primary" : "border-border bg-background/50"}`}>
-      {icon}<span className="flex-1 text-sm font-medium">{label}</span>{active && <Check className="h-4 w-4 text-primary" />}
-    </button>
-  );
+  return <button type="button" onClick={onClick} aria-pressed={active} className={`flex min-h-14 items-center gap-3 rounded-md border p-4 text-start transition ${active ? "border-primary bg-background ring-1 ring-primary" : "border-border bg-background/50"}`}>{icon}<span className="flex-1 text-sm font-medium">{label}</span>{active && <Check className="h-4 w-4 text-primary" />}</button>;
 }
 
 
@@ -3545,39 +3289,53 @@ function DeliveryOption({ active, onClick, icon, label }: { active: boolean; onC
 FILE: components/confirmation-page.tsx
 ================================================
 'use client';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, useTransition } from 'react';
 import { Link } from '@/i18n/routing';
 import { useSearchParams } from 'next/navigation';
-import { useTranslations } from 'next-intl';
-import { Check, Copy, MessageCircle, PackageCheck } from 'lucide-react';
-import { formatPrice, generateWhatsAppUrl } from '@/lib/format';
-import { verifyConfirmationToken, type ConfirmedOrder } from '@/lib/actions/checkout';
+import { useLocale, useTranslations } from 'next-intl';
+import { Check, Copy, CreditCard, MessageCircle, PackageCheck } from 'lucide-react';
+import { formatPrice } from '@/lib/format';
+import { verifyConfirmationToken, getOrderByPublicId, type ConfirmedOrder } from '@/lib/actions/checkout';
+import { createChargilyCheckoutAction } from '@/lib/actions/chargily';
 import { Button } from '@/components/ui/button';
-import { ProofUploadForm } from '@/components/proof-upload-form';
 
 type ConfirmationState = { status: 'loading' } | { status: 'invalid' } | { status: 'ready'; order: ConfirmedOrder };
 
-export function ConfirmationPage() {
-  return <Suspense fallback={<ConfirmationSkeleton />}><ConfirmationPageInner /></Suspense>;
-}
+const COPY = {
+  fr: { methods: { cod: 'Paiement à la livraison', chargily: 'Carte CIB / Edahabia', whatsapp: 'Commande via WhatsApp' }, paid: 'Paiement reçu. Merci !', processing: 'Paiement en cours de validation…', failed: "Le paiement n'a pas abouti. Votre commande reste réservée pendant 1 heure.", pay: 'Payer maintenant', payError: "Impossible d'ouvrir le paiement pour le moment. Réessayez dans un instant." },
+  ar: { methods: { cod: 'الدفع عند الاستلام', chargily: 'بطاقة CIB / الذهبية', whatsapp: 'الطلب عبر واتساب' }, paid: 'تم استلام الدفع. شكراً !', processing: 'جارٍ التحقق من الدفع…', failed: 'لم تنجح عملية الدفع. طلبك محجوز لمدة ساعة.', pay: 'ادفع الآن', payError: 'تعذّر فتح صفحة الدفع حالياً. أعد المحاولة بعد قليل.' },
+} as const;
+
+export function ConfirmationPage() { return <Suspense fallback={<ConfirmationSkeleton />}><ConfirmationPageInner /></Suspense>; }
 
 function ConfirmationPageInner() {
   const t = useTranslations('Confirmation');
+  const copy = COPY[useLocale() === 'ar' ? 'ar' : 'fr'];
   const params = useSearchParams();
   const token = params.get('t');
+  const orderId = params.get('order');
+  const failedParam = params.get('payment') === 'failed' || params.get('status') === 'failed';
   const [state, setState] = useState<ConfirmationState>({ status: 'loading' });
   const [copied, setCopied] = useState(false);
+  const [payError, setPayError] = useState(false);
+  const [paying, startPay] = useTransition();
 
   useEffect(() => {
-    if (!token) { setState({ status: 'invalid' }); return; }
-    let cancelled = false;
-    setState({ status: 'loading' });
-    verifyConfirmationToken(token).then((result) => {
-      if (cancelled) return;
-      setState(result.ok ? { status: 'ready', order: result.order } : { status: 'invalid' });
-    }).catch(() => { if (!cancelled) setState({ status: 'invalid' }); });
-    return () => { cancelled = true; };
-  }, [token]);
+    if (!token && !orderId) { setState({ status: 'invalid' }); return; }
+    let cancelled = false; let tries = 0; let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = async () => {
+      try {
+        const result = token ? await verifyConfirmationToken(token) : await getOrderByPublicId(orderId!);
+        if (cancelled) return;
+        if (!result.ok) { setState({ status: 'invalid' }); return; }
+        setState({ status: 'ready', order: result.order });
+        const o = result.order;
+        if (o.paymentMethod === 'chargily' && o.paymentStatus === 'pending' && !failedParam && tries < 10) { tries += 1; timer = setTimeout(run, 3000); }
+      } catch { if (!cancelled) setState({ status: 'invalid' }); }
+    };
+    void run();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [token, orderId, failedParam]);
 
   if (state.status === 'loading') return <ConfirmationSkeleton />;
   if (state.status === 'invalid') {
@@ -3585,19 +3343,15 @@ function ConfirmationPageInner() {
       <div className="mx-auto max-w-xl px-4 py-20 text-center">
         <h1 className="font-serif text-3xl">Lien de confirmation invalide ou expiré</h1>
         <p className="mt-3 text-muted-foreground">Nous n’avons pas pu vérifier cette commande. Si vous venez de commander, contactez-nous sur WhatsApp avec votre numéro de commande.</p>
-        <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-          <Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button>
-          <Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button>
-        </div>
+        <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button><Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button></div>
       </div>
     );
   }
 
   const { order } = state;
-  const itemText = order.items.map((item) => `${item.name} x${item.quantity}`).join(', ');
-  const message = `Hello RadiaStore, je confirme ma commande Ref: #${order.publicId} (${itemText}) total ${order.total} DA.`;
-  const whatsapp = generateWhatsAppUrl('213555000000', message);
-  const copy = async () => { await navigator.clipboard.writeText(order.publicId); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  const copyId = async () => { await navigator.clipboard.writeText(order.publicId); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  const pay = () => { if (!token) return; setPayError(false); startPay(async () => { const result = await createChargilyCheckoutAction(token); if (result.ok) window.location.assign(result.checkoutUrl); else setPayError(true); }); };
+  const awaitingCardPayment = order.paymentMethod === 'chargily' && order.paymentStatus !== 'paid';
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20">
@@ -3605,68 +3359,35 @@ function ConfirmationPageInner() {
         <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#e0f3e5] text-[#278044]"><Check className="h-10 w-10" /></div>
         <h1 className="mt-6 font-serif text-4xl">{t('title')}</h1>
         <p className="mt-3 text-muted-foreground">{t('subtitle')}</p>
-        <div className="mx-auto mt-6 inline-flex items-center gap-3 rounded-md bg-secondary px-4 py-3">
-          <span className="text-sm text-muted-foreground">{t('orderId')}</span>
-          <strong>{order.publicId}</strong>
-          <button type="button" onClick={copy} aria-label={t('copyOrder')}><Copy className="h-4 w-4 text-primary" /></button>
-          {copied && <span className="text-xs text-primary">{t('copied')}</span>}
+        <div className="mx-auto mt-6 inline-flex items-center gap-3 rounded-md bg-secondary px-4 py-3"><span className="text-sm text-muted-foreground">{t('orderId')}</span><strong>{order.publicId}</strong><button type="button" onClick={copyId} aria-label={t('copyOrder')}><Copy className="h-4 w-4 text-primary" /></button>{copied && <span className="text-xs text-primary">{t('copied')}</span>}</div>
+      </div>
+
+      {order.paymentMethod === 'chargily' && (
+        <div data-testid="chargily-status" className="mt-8 rounded-md border border-border bg-card p-6 text-center shadow-sm">
+          <CreditCard className="mx-auto h-7 w-7 text-primary" aria-hidden="true" />
+          {order.paymentStatus === 'paid' ? (
+            <p className="mt-3 font-medium text-emerald-800">{copy.paid}</p>
+          ) : (
+            <><p role="status" className="mt-3 text-sm">{failedParam || order.paymentStatus === 'failed' ? copy.failed : copy.processing}</p><Button data-testid="retry-chargily" type="button" className="mt-4" onClick={pay} disabled={paying}>{copy.pay}</Button>{payError && <p role="alert" className="mt-3 text-sm text-destructive">{copy.payError}</p>}</>
+          )}
         </div>
-      </div>
+      )}
+
       <div className="mt-10 grid gap-5 md:grid-cols-2">
-        <section className="rounded-md bg-card p-6 shadow-sm">
-          <h2 className="flex items-center gap-2 font-serif text-xl"><PackageCheck className="h-5 w-5 text-primary" />{t('orderSummary')}</h2>
-          <div className="mt-5 space-y-3 text-sm">
-            {order.items.map((item, index) => <div key={`${item.name}-${item.size}-${item.color}-${index}`} className="flex justify-between"><span className="text-muted-foreground">{item.name} · {item.size} · {item.color} × {item.quantity}</span></div>)}
-            <div className="border-t border-border pt-3"><div className="flex justify-between font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(order.total)}</span></div></div>
-          </div>
-        </section>
-        <section className="rounded-md bg-card p-6 shadow-sm">
-          <h2 className="font-serif text-xl">{t('customerInfo')}</h2>
-          <div className="mt-5 space-y-2 text-sm">
-            <p className="font-medium">{order.name}</p>
-            <p className="text-muted-foreground">{order.phone}</p>
-            <p className="text-muted-foreground">{order.address}, {order.commune}, {order.wilaya}</p>
-            <p className="mt-4 flex items-center gap-2 text-primary"><Check className="h-4 w-4" />{t('paymentMethod')}</p>
-          </div>
-        </section>
+        <section className="rounded-md bg-card p-6 shadow-sm"><h2 className="flex items-center gap-2 font-serif text-xl"><PackageCheck className="h-5 w-5 text-primary" />{t('orderSummary')}</h2><div className="mt-5 space-y-3 text-sm">{order.items.map((item, index) => <div key={`${item.name}-${item.size}-${item.color}-${index}`} className="flex justify-between"><span className="text-muted-foreground">{item.name} · {item.size} · {item.color} × {item.quantity}</span></div>)}<div className="border-t border-border pt-3"><div className="flex justify-between font-semibold"><span>{t('total')}</span><span className="text-primary">{formatPrice(order.total)}</span></div></div></div></section>
+        <section className="rounded-md bg-card p-6 shadow-sm"><h2 className="font-serif text-xl">{t('customerInfo')}</h2><div className="mt-5 space-y-2 text-sm"><p className="font-medium">{order.name}</p><p className="text-muted-foreground">{order.phone}</p><p className="text-muted-foreground">{order.address}, {order.commune}, {order.wilaya}</p>{order.paymentMethod && <p className="mt-4 flex items-center gap-2 text-primary"><Check className="h-4 w-4" />{copy.methods[order.paymentMethod]}</p>}</div></section>
       </div>
-      {order.paymentMethod === 'manual_baridimob' && token ? (
-        <div className="mt-8"><ProofUploadForm publicId={order.publicId} token={token} /></div>
-      ) : null}
-      <div className="mt-8 rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-6 text-center">
-        <MessageCircle className="mx-auto h-8 w-8 text-[#1ca853]" />
-        <h2 className="mt-3 font-serif text-xl">{t('whatsappConfirm')}</h2>
-        <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{t('whatsappDesc')}</p>
-        <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center rounded-md bg-[#25D366] px-6 text-sm font-semibold text-white">
-          <MessageCircle className="me-2 h-4 w-4" />{t('whatsappConfirm')}
-        </a>
-      </div>
-      <p className="mt-6 text-center text-sm text-muted-foreground">{t('estimatedDelivery')}</p>
-      <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-        <Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button>
-        <Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button>
-      </div>
+
+      {order.whatsappUrl && !awaitingCardPayment && (
+        <div className="mt-8 rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-6 text-center"><MessageCircle className="mx-auto h-8 w-8 text-[#1ca853]" /><h2 className="mt-3 font-serif text-xl">{t('whatsappConfirm')}</h2><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{t('whatsappDesc')}</p><a href={order.whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center rounded-md bg-[#128C45] px-6 text-sm font-semibold text-white"><MessageCircle className="me-2 h-4 w-4" />{t('whatsappConfirm')}</a></div>
+      )}
+      <p className="mt-6 text-center text-sm text-muted-foreground">{t('estimatedDelivery')}</p><div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row"><Button asChild variant="outline"><Link href="/">{t('backHome')}</Link></Button><Button asChild><Link href="/shop">{t('continueShopping')}</Link></Button></div>
     </div>
   );
 }
 
-function ConfirmationSkeleton() {
-  return (
-    <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20">
-      <div className="flex flex-col items-center space-y-4">
-        <div className="h-20 w-20 rounded-full skeleton-shimmer" />
-        <div className="h-8 w-48 skeleton-shimmer rounded" />
-        <div className="h-4 w-64 skeleton-shimmer rounded" />
-        <div className="h-12 w-56 skeleton-shimmer rounded" />
-      </div>
-      <div className="mt-10 grid gap-5 md:grid-cols-2">
-        <div className="h-48 skeleton-shimmer rounded-md" />
-        <div className="h-48 skeleton-shimmer rounded-md" />
-      </div>
-      <div className="mt-8 h-40 skeleton-shimmer rounded-md" />
-    </div>
-  );
-}
+function ConfirmationSkeleton() { return <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20"><div className="flex flex-col items-center space-y-4"><div className="h-20 w-20 rounded-full skeleton-shimmer" /><div className="h-8 w-48 skeleton-shimmer rounded" /><div className="h-4 w-64 skeleton-shimmer rounded" /><div className="h-12 w-56 skeleton-shimmer rounded" /></div><div className="mt-10 grid gap-5 md:grid-cols-2"><div className="h-48 skeleton-shimmer rounded-md" /><div className="h-48 skeleton-shimmer rounded-md" /></div><div className="mt-8 h-40 skeleton-shimmer rounded-md" /></div>; }
+// force rebuild
 
 
 
@@ -3968,102 +3689,6 @@ export function ProductDetail({ product, related }: { product: Product; related:
         </div>
       </div>
       <section className="mx-auto max-w-7xl px-4 pb-20 md:px-8"><h2 className="mb-8 font-serif text-3xl">{t('relatedProducts')}</h2><div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-6">{related.map((item) => <ProductCard key={item.id} product={item} />)}</div></section>
-    </div>
-  );
-}
-
-
-
-================================================
-FILE: components/proof-upload-form.tsx
-================================================
-'use client';
-
-import { useState, useTransition } from 'react';
-import { toast } from 'sonner';
-import { Upload, Check } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { createProofUploadUrl, confirmProofUpload } from '@/lib/actions/baridimob';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-
-type Props = { publicId: string; token: string };
-
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-const MAX_SIZE = 5 * 1024 * 1024;
-
-export function ProofUploadForm({ publicId, token }: Props) {
-  const [file, setFile] = useState<File | null>(null);
-  const [done, setDone] = useState(false);
-  const [pending, startTransition] = useTransition();
-
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0] ?? null;
-    if (f && !ALLOWED_TYPES.includes(f.type)) {
-      toast.error('Format non accepté. Utilisez une image (JPEG, PNG, WebP) ou un PDF.');
-      e.target.value = '';
-      return;
-    }
-    if (f && f.size > MAX_SIZE) {
-      toast.error('Fichier trop volumineux (5 Mo max).');
-      e.target.value = '';
-      return;
-    }
-    setFile(f);
-  };
-
-  const upload = () => {
-    if (!file) return;
-    startTransition(async () => {
-      const signed = await createProofUploadUrl(publicId, file.type, token);
-      if (!signed.ok) {
-        toast.error(signed.error);
-        return;
-      }
-      const supabase = getSupabaseBrowserClient();
-      const { error: uploadError } = await supabase.storage
-        .from('payment-proofs')
-        .uploadToSignedUrl(signed.path, signed.token, file);
-      if (uploadError) {
-        toast.error('Envoi impossible. Réessayez.');
-        return;
-      }
-      const confirmed = await confirmProofUpload(publicId, signed.path, token);
-      if (!confirmed.ok) {
-        toast.error(confirmed.error);
-        return;
-      }
-      setDone(true);
-      toast.success('Justificatif envoyé. Nous le vérifions sous peu.');
-    });
-  };
-
-  if (done) {
-    return (
-      <div data-proof-upload-form data-proof-upload-done className="rounded-md border border-[#25D366]/30 bg-[#25D366]/5 p-5 text-center">
-        <Check className="mx-auto h-6 w-6 text-[#1ca853]" />
-        <p className="mt-2 text-sm font-medium">Justificatif envoyé avec succès.</p>
-        <p className="mt-1 text-xs text-muted-foreground">Notre équipe le vérifie et confirmera votre commande.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div data-proof-upload-form className="rounded-md border border-border bg-card p-5 shadow-sm">
-      <h2 className="font-serif text-lg">Envoyer le justificatif BaridiMob</h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Capture d’écran ou photo du reçu de virement (JPEG, PNG, WebP ou PDF — 5 Mo max).
-      </p>
-      <input
-        type="file"
-        name="proofFile"
-        accept="image/jpeg,image/png,image/webp,application/pdf"
-        onChange={handleFile}
-        className="mt-4 block w-full text-sm"
-      />
-      <Button type="button" className="mt-4" onClick={upload} disabled={!file || pending}>
-        <Upload className="me-2 h-4 w-4" />
-        {pending ? 'Envoi…' : 'Envoyer le justificatif'}
-      </Button>
     </div>
   );
 }
@@ -4523,12 +4148,18 @@ export function SiteHeader() {
           </Button>
           <LanguageSwitcher />
           {mounted && user ? (
-            <form action={logoutAction} className="hidden md:block">
+            <div className="flex items-center gap-2">
+              <Button asChild variant="ghost" size="sm">
+                <Link href="/account">Mon compte</Link>
+              </Button>
+              <form action={logoutAction}>
+              
               <Button type="submit" variant="ghost" size="sm" aria-label={tAuth('signOut')}>
                 <LogOut className="h-4 w-4 me-1" />
                 <span className="hidden lg:inline">{tAuth('signOut')}</span>
               </Button>
             </form>
+            </div>
           ) : mounted ? (
             <div className="hidden items-center gap-2 md:flex">
               <Link href="/login" className="text-sm font-medium text-foreground hover:text-primary">
@@ -5083,7 +4714,7 @@ type NavItem = { href: string; label: string; exact?: boolean };
 const ITEMS: readonly NavItem[] = [
   { href: '/admin', label: 'Tableau de bord', exact: true },
   { href: '/admin/orders', label: 'Commandes' },
-  { href: '/admin/payments', label: 'Paiements BaridiMob' },
+
   { href: '/admin/products', label: 'Produits' },
   { href: '/admin/shipping', label: 'Livraison' },
   { href: '/admin/users', label: 'Utilisateurs' },
@@ -5857,170 +5488,6 @@ export function OrderStatusActions({ orderId, publicId, status, confirmBlocked }
 
 
 ================================================
-FILE: components/admin/payment-review-actions.tsx
-================================================
-'use client';
-
-import { useState, useTransition } from 'react';
-import { toast } from 'sonner';
-import { Check, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { approvePaymentAction, rejectPaymentAction } from '@/lib/actions/admin-orders';
-import { formatPrice } from '@/lib/format';
-
-type Props = {
-  paymentId: string;
-  /** The proof the admin is looking at; the database refuses if the customer replaced it meanwhile. */
-  proofPath: string;
-  amount: number;
-  publicId: string;
-};
-
-const REASON_PRESETS: readonly string[] = [
-  'Capture illisible, merci de renvoyer le reçu',
-  'Montant incorrect',
-  'Bénéficiaire incorrect',
-  'Justificatif en double',
-];
-
-type Mode = 'approve' | 'reject' | null;
-
-export function PaymentReviewActions({ paymentId, proofPath, amount, publicId }: Props) {
-  const [mode, setMode] = useState<Mode>(null);
-  const [reason, setReason] = useState('');
-  const [pending, startTransition] = useTransition();
-
-  const close = () => {
-    if (pending) return;
-    setMode(null);
-    setReason('');
-  };
-
-  const approve = () => {
-    startTransition(async () => {
-      const result = await approvePaymentAction({ paymentId, proofPath });
-      if (result.ok) {
-        toast.success(
-          result.data.orderStatus === 'confirmed'
-            ? `Paiement approuvé : la commande ${publicId} est confirmée.`
-            : 'Paiement approuvé.',
-        );
-        setMode(null);
-      } else {
-        toast.error(result.message);
-      }
-    });
-  };
-
-  const reject = () => {
-    startTransition(async () => {
-      const result = await rejectPaymentAction({ paymentId, proofPath, reason });
-      if (result.ok) {
-        toast.success('Paiement rejeté. Le client peut renvoyer un justificatif.');
-        setMode(null);
-        setReason('');
-      } else {
-        toast.error(result.message);
-      }
-    });
-  };
-
-  return (
-    <>
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" className="min-h-11 flex-1 sm:flex-none" onClick={() => setMode('approve')}>
-          <Check className="me-2 h-4 w-4" />
-          Approuver
-        </Button>
-        <Button type="button" variant="outline" className="min-h-11 flex-1 sm:flex-none" onClick={() => setMode('reject')}>
-          <X className="me-2 h-4 w-4" />
-          Rejeter
-        </Button>
-      </div>
-
-      <Dialog open={mode === 'approve'} onOpenChange={(open) => !open && close()}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Approuver ce paiement ?</DialogTitle>
-            <DialogDescription>
-              Vérifiez que {formatPrice(amount)} figure bien sur le justificatif, au nom du bon bénéficiaire.
-              La commande {publicId} sera confirmée automatiquement.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="outline" onClick={close} disabled={pending}>
-              Annuler
-            </Button>
-            <Button type="button" onClick={approve} disabled={pending}>
-              {pending ? 'Validation…' : `Approuver ${formatPrice(amount)}`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={mode === 'reject'} onOpenChange={(open) => !open && close()}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Rejeter le justificatif</DialogTitle>
-            <DialogDescription>
-              Le motif est conservé dans l’historique. La commande reste en attente : le client peut renvoyer un reçu.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-wrap gap-2">
-            {REASON_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setReason(preset)}
-                className="rounded-full border border-border bg-background px-3 py-1.5 text-xs hover:bg-secondary"
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
-
-          <div>
-            <label htmlFor={`reject-reason-${paymentId}`} className="mb-1 block text-sm font-medium">
-              Motif du rejet
-            </label>
-            <textarea
-              id={`reject-reason-${paymentId}`}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              maxLength={300}
-              rows={3}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
-              placeholder="Ex. : le montant ne correspond pas"
-            />
-            <p className="mt-1 text-xs text-muted-foreground">3 caractères minimum, 300 maximum.</p>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="outline" onClick={close} disabled={pending}>
-              Annuler
-            </Button>
-            <Button type="button" onClick={reject} disabled={pending || reason.trim().length < 3}>
-              {pending ? 'Envoi…' : 'Rejeter le paiement'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-
-
-================================================
 FILE: components/admin/print-button.tsx
 ================================================
 'use client';
@@ -6162,85 +5629,6 @@ function ProductFormInner({ categories, product, onSuccess }: { categories: Cate
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block space-y-1.5"><span className="text-sm font-medium">{label}</span>{children}</label>;
-}
-
-
-
-================================================
-FILE: components/admin/proof-viewer.tsx
-================================================
-'use client';
-
-import { useState } from 'react';
-import { ExternalLink, FileText } from 'lucide-react';
-import type { ProofLink } from '@/lib/admin/types';
-import { PROOF_URL_TTL_SECONDS } from '@/lib/admin/types';
-
-/**
- * Shows a BaridiMob payment proof through a short-lived signed URL (created on the
- * server when the page was rendered). The bucket stays private; the link expires
- * after PROOF_URL_TTL_SECONDS, so an old tab shows a "reload" hint instead of a broken image.
- */
-export function ProofViewer({ proof }: { proof: ProofLink | null }) {
-  const [broken, setBroken] = useState(false);
-  const minutes = Math.round(PROOF_URL_TTL_SECONDS / 60);
-
-  if (proof === null) {
-    return <p className="text-sm text-muted-foreground">Aucun justificatif envoyé.</p>;
-  }
-  if (proof.url === null) {
-    return (
-      <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-        {proof.error === 'invalid_path'
-          ? 'Ce justificatif n’appartient pas à cette commande : il ne peut pas être affiché ni approuvé.'
-          : 'Impossible de générer le lien du justificatif. Rechargez la page.'}
-      </p>
-    );
-  }
-
-  const url = proof.url;
-
-  if (proof.kind === 'pdf' || (proof.kind === 'unknown' && broken)) {
-    return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-secondary"
-      >
-        <FileText className="h-4 w-4" />
-        Ouvrir le justificatif (nouvel onglet)
-        <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
-      </a>
-    );
-  }
-
-  if (broken) {
-    return (
-      <p className="rounded-md border border-border bg-secondary p-3 text-sm">
-        Le lien a expiré (valable {minutes} min). Rechargez la page pour afficher le justificatif.
-      </p>
-    );
-  }
-
-  return (
-    <div className="space-y-2">
-      <a href={url} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-md border border-border bg-secondary">
-        {/* Plain <img>: a signed URL of a private bucket is not an allowed next/image remote pattern. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={url}
-          alt="Justificatif de paiement envoyé par le client"
-          className="mx-auto max-h-80 w-auto object-contain"
-          loading="lazy"
-          onError={() => setBroken(true)}
-        />
-      </a>
-      <p className="text-xs text-muted-foreground">
-        Cliquez pour agrandir. Lien sécurisé valable {minutes} minutes.
-      </p>
-    </div>
-  );
 }
 
 
@@ -7784,8 +7172,6 @@ import { mapAdminRpcError, type AdminErrorCode } from '@/lib/orders/errors';
 
 export type AdminActionResult<T = null> = { ok: true; data: T } | { ok: false; errorCode: AdminErrorCode; message: string };
 export type TransitionResult = { publicId: string; from: string; to: string; refundRequired: boolean; };
-export type PaymentReviewResult = { paymentStatus: string; orderStatus: string; };
-
 function failure(errorCode: AdminErrorCode, message?: string): { ok: false; errorCode: AdminErrorCode; message: string } {
   const defaults: Partial<Record<AdminErrorCode, string>> = {
     unauthorized: 'Accès refusé.', invalid_input: 'Données invalides.', illegal_transition: 'Ce changement de statut n’est pas autorisé.',
@@ -7841,42 +7227,7 @@ export async function transitionOrderAction(input: unknown): Promise<AdminAction
   return { ok: true, data: { publicId: str(row, 'public_id'), from: str(row, 'from'), to: str(row, 'to'), refundRequired: row.refund_required === true } };
 }
 
-const approveInputSchema = z.object({ paymentId: z.string().uuid(), proofPath: z.string().min(1).max(300) });
-const rejectInputSchema = approveInputSchema.extend({ reason: z.string().trim().min(3, 'reason_required').max(300) });
 
-async function reviewPayment(adminId: string, paymentId: string, approve: boolean, proofPath: string, reason: string | null): Promise<AdminActionResult<PaymentReviewResult>> {
-  const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.rpc('admin_review_payment', { p_payment_id: paymentId, p_approve: approve, p_actor: adminId, p_reason: reason, p_expected_proof_path: proofPath });
-
-  if (error) {
-    const mapped = mapAdminRpcError(error.message);
-    if (mapped.code === 'server_error') console.error('[admin/payment-review] rpc failed:', error.message);
-    return failure(mapped.code, mapped.message);
-  }
-
-  refreshAdminViews();
-  const row: Record<string, unknown> = isRecord(data) ? data : {};
-  return { ok: true, data: { paymentStatus: str(row, 'payment_status'), orderStatus: str(row, 'order_status') } };
-}
-
-export async function approvePaymentAction(input: unknown): Promise<AdminActionResult<PaymentReviewResult>> {
-  const auth = await authorize();
-  if (!auth.ok) return failure('unauthorized');
-  const parsed = approveInputSchema.safeParse(input);
-  if (!parsed.success) return failure('invalid_input');
-  return reviewPayment(auth.admin.id, parsed.data.paymentId, true, parsed.data.proofPath, null);
-}
-
-export async function rejectPaymentAction(input: unknown): Promise<AdminActionResult<PaymentReviewResult>> {
-  const auth = await authorize();
-  if (!auth.ok) return failure('unauthorized');
-  const parsed = rejectInputSchema.safeParse(input);
-  if (!parsed.success) {
-    const reasonMissing = parsed.error.issues.some((i) => i.message === 'reason_required');
-    return reasonMissing ? failure('reason_required', 'Un motif de rejet (3 caractères minimum) est obligatoire.') : failure('invalid_input');
-  }
-  return reviewPayment(auth.admin.id, parsed.data.paymentId, false, parsed.data.proofPath, parsed.data.reason);
-}
 
 
 
@@ -8306,150 +7657,126 @@ export async function logoutAction(): Promise<void> {
 
 
 ================================================
-FILE: lib/actions/baridimob.ts
+FILE: lib/actions/chargily.ts
 ================================================
-"use server";
-import { z } from "zod";
-import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
-import { MissingSecretError } from "@/lib/auth/secrets";
-import { verifyConfirmationToken } from "@/lib/orders/confirmation-token";
+'use server';
+import { getLocale } from 'next-intl/server';
+import { z } from 'zod';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import { MissingSecretError, requireSecret } from '@/lib/auth/secrets';
+import { checkAndConsumeRateLimit } from '@/lib/auth/rate-limit';
+import { verifyConfirmationToken } from '@/lib/orders/confirmation-token';
+import { logger } from '@/lib/observability/logger';
+import https from 'https';
 
-/**
- * BaridiMob proof upload (customer side, guest-capable).
- *
- * Patch (Step 7): both functions used to accept ANY public order id and ANY
- * proofPath, so anyone could attach a file to someone else's order or push an
- * order's payment back to "awaiting_verification". Now:
- *   - the caller must present the signed confirmation token issued at checkout
- *     (it proves they created / were shown this order),
- *   - the order must be an open BaridiMob order,
- *   - the proof must live under `<order id>/` and actually exist in storage.
- * The admin side re-checks the same prefix inside `admin_review_payment`.
- */
+export type ChargilyCheckoutResult = { ok: true; checkoutUrl: string } | { ok: false; error: 'invalid_request' | 'order_not_payable' | 'rate_limited' | 'unavailable' };
 
-const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
-const OPEN_ORDER_STATUSES = ["new", "confirmed"] as const;
+type PaymentRow = { id: string; method: string; status: string; amount: number; external_ref: string | null; created_at: string };
+type OrderRow = { id: string; public_id: string; phone: string; status: string; total: number; payments: PaymentRow[] | null };
 
-type ProofResult<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string };
-
-const publicIdSchema = z.string().regex(/^RS-[A-Za-z0-9-]{1,40}$/);
 const tokenSchema = z.string().min(20).max(1000);
 
-type OpenBaridimobOrder = { id: string; paymentId: string };
+function siteUrl(): string {
+  const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (!raw) throw new Error('missing_site_url');
+  return raw.replace(/\/+$/, '');
+}
 
-/** Resolves the order only if the token is valid for it AND it still accepts a proof. */
-async function resolveOpenOrder(
-  orderPublicId: string,
-  token: string,
-): Promise<OpenBaridimobOrder | { error: string }> {
-  const parsedId = publicIdSchema.safeParse(orderPublicId);
+function chargilyRequest(path: string, apiKey: string, body: Record<string, unknown>): Promise<{ status: number; data: Record<string, unknown> }> {
+  return new Promise((resolve, reject) => {
+    const postData = JSON.stringify(body);
+    const url = new URL(`${process.env.CHARGILY_API_BASE ?? 'https://pay.chargily.net/test/api/v2'}${path}`);
+    const options = {
+      hostname: url.hostname,
+      path: url.pathname,
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(postData),
+      },
+      family: 4,
+      timeout: 30000,
+    };
+    const req = https.request(options, (res) => {
+      let data = '';
+      res.on('data', (chunk) => (data += chunk));
+      res.on('end', () => {
+        try {
+          resolve({ status: res.statusCode || 0, data: JSON.parse(data) });
+        } catch {
+          resolve({ status: res.statusCode || 0, data: { message: 'Invalid JSON from Chargily' } });
+        }
+      });
+    });
+    req.on('error', (err) => reject(err));
+    req.on('timeout', () => req.destroy(new Error('Chargily request timeout')));
+    req.write(postData);
+    req.end();
+  });
+}
+
+export async function createChargilyCheckoutAction(token: string): Promise<ChargilyCheckoutResult> {
   const parsedToken = tokenSchema.safeParse(token);
-  if (!parsedId.success || !parsedToken.success) return { error: "Requête invalide" };
+  if (!parsedToken.success) return { ok: false, error: 'invalid_request' };
 
   let claims: ReturnType<typeof verifyConfirmationToken>;
+  try { claims = verifyConfirmationToken(parsedToken.data); } catch (err) { if (err instanceof MissingSecretError) return { ok: false, error: 'unavailable' }; throw err; }
+  if (!claims) return { ok: false, error: 'invalid_request' };
+
+  const rl = await checkAndConsumeRateLimit('payment_init', `payment_init:${claims.publicId}`);
+  if (!rl.ok) return { ok: false, error: 'rate_limited' };
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase.from('orders').select('id, public_id, phone, status, total, payments(id, method, status, amount, external_ref, created_at)').eq('public_id', claims.publicId).maybeSingle();
+  if (error) { logger.error(error.message, { area: 'chargily.checkout' }); return { ok: false, error: 'unavailable' }; }
+  const order = data as unknown as OrderRow | null;
+  
+  if (!order || order.phone !== claims.phone) return { ok: false, error: 'invalid_request' };
+  if (order.status !== 'new') return { ok: false, error: 'order_not_payable' };
+
+  const payment = [...(order.payments ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (!payment || payment.method !== 'chargily' || (payment.status !== 'pending' && payment.status !== 'failed') || payment.amount !== order.total) return { ok: false, error: 'order_not_payable' };
+
   try {
-    claims = verifyConfirmationToken(parsedToken.data);
-  } catch (err) {
-    if (err instanceof MissingSecretError) {
-      console.error("[baridimob] AUTOMATION_WEBHOOK_SECRET is not configured");
-      return { error: "Service indisponible" };
+    const secretKey = requireSecret('CHARGILY_SECRET_KEY');
+    const base = siteUrl();
+    const locale = await getLocale();
+
+    const payload = {
+      amount: payment.amount,
+      currency: 'dzd',
+      success_url: `${base}/${locale}/order-confirmation?status=success&order=${order.public_id}`,
+      failure_url: `${base}/${locale}/order-confirmation?status=failed&order=${order.public_id}`,
+      description: `Commande ${order.public_id}`,
+      metadata: { order_id: order.id },
+    };
+
+    console.log('[chargily] createCheckout payload:', JSON.stringify(payload));
+
+    const chargilyResponse = await chargilyRequest('/checkouts', secretKey, payload);
+
+    if (chargilyResponse.status < 200 || chargilyResponse.status >= 300) {
+      console.error('[chargily] API error:', chargilyResponse.data);
+      return { ok: false, error: 'unavailable' };
     }
-    throw err;
+
+    // Type-safe extraction of the response
+    const responseData = chargilyResponse.data as { checkout_url?: string; id?: string };
+    
+    if (!responseData.checkout_url || !responseData.id) {
+      return { ok: false, error: 'unavailable' };
+    }
+
+    const { error: attachError } = await supabase.rpc('attach_chargily_checkout', { p_order_id: order.id, p_checkout_id: responseData.id });
+    if (attachError) { logger.error(attachError.message, { area: 'chargily.attach' }); return { ok: false, error: 'unavailable' }; }
+    
+    return { ok: true, checkoutUrl: responseData.checkout_url };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[chargily] request failed:', message);
+    return { ok: false, error: 'unavailable' };
   }
-  // Same message for forged / expired / wrong-order tokens: no oracle.
-  if (!claims || claims.publicId !== parsedId.data) return { error: "Commande introuvable" };
-
-  const supabase = createSupabaseServiceRoleClient();
-  const { data: order } = await supabase
-    .from("orders")
-    .select("id, status, phone")
-    .eq("public_id", parsedId.data)
-    .maybeSingle();
-  if (!order || order.phone !== claims.phone) return { error: "Commande introuvable" };
-  if (!(OPEN_ORDER_STATUSES as readonly string[]).includes(order.status)) {
-    return { error: "Commande clôturée" };
-  }
-
-  const { data: payment } = await supabase
-    .from("payments")
-    .select("id, method, status")
-    .eq("order_id", order.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (!payment || payment.method !== "manual_baridimob") return { error: "Paiement non éligible" };
-  if (payment.status !== "awaiting_verification" && payment.status !== "failed") {
-    return { error: "Paiement non éligible" };
-  }
-  return { id: order.id as string, paymentId: payment.id as string };
-}
-
-export async function createProofUploadUrl(
-  orderPublicId: string,
-  contentType: string,
-  token: string,
-): Promise<ProofResult<{ url: string; path: string; token: string }>> {
-  if (!ALLOWED.has(contentType)) return { ok: false, error: "Type non autorisé" };
-
-  const order = await resolveOpenOrder(orderPublicId, token);
-  if ("error" in order) return { ok: false, error: order.error };
-
-  const supabase = createSupabaseServiceRoleClient();
-  const path = `${order.id}/${crypto.randomUUID()}-${Date.now()}`;
-  const { data, error } = await supabase.storage.from("payment-proofs").createSignedUploadUrl(path);
-  if (error || !data) return { ok: false, error: "Envoi impossible" };
-  return { ok: true, url: data.signedUrl, path, token: data.token };
-}
-
-export async function confirmProofUpload(
-  orderPublicId: string,
-  proofPath: string,
-  token: string,
-): Promise<ProofResult> {
-  const order = await resolveOpenOrder(orderPublicId, token);
-  if ("error" in order) return { ok: false, error: order.error };
-
-  // The proof must sit under THIS order's folder (no attaching someone else's file).
-  const prefix = `${order.id}/`;
-  if (typeof proofPath !== "string" || !proofPath.startsWith(prefix) || proofPath.length > 300) {
-    return { ok: false, error: "Fichier invalide" };
-  }
-  const fileName = proofPath.slice(prefix.length);
-  if (fileName.length === 0 || fileName.includes("/")) return { ok: false, error: "Fichier invalide" };
-
-  const supabase = createSupabaseServiceRoleClient();
-  const { data: files } = await supabase.storage
-    .from("payment-proofs")
-    .list(order.id, { limit: 100, search: fileName });
-  // `search` is a prefix match: require the exact object.
-  if (!files?.some((f) => f.name === fileName)) return { ok: false, error: "Fichier manquant" };
-
-  // The status filter closes a race: if an admin approved the payment between
-  // resolveOpenOrder() and now, this update must NOT flip a paid payment back
-  // to "awaiting_verification".
-  const { data: updated, error } = await supabase
-    .from("payments")
-    .update({
-      proof_path: proofPath,
-      status: "awaiting_verification",
-      // a re-upload after a rejection starts a fresh review
-      reject_reason: null,
-      verified_by: null,
-      verified_at: null,
-    })
-    .eq("id", order.paymentId)
-    .in("status", ["awaiting_verification", "failed"])
-    .select("id");
-  if (error) {
-    console.error("[baridimob] proof update failed:", error.message);
-    return { ok: false, error: "Enregistrement impossible" };
-  }
-  if (!updated || updated.length === 0) return { ok: false, error: "Paiement non éligible" };
-
-  await supabase
-    .from("automation_events")
-    .insert({ order_id: order.id, event_type: "payment.proof_uploaded", payload: { proofPath } });
-  return { ok: true };
 }
 
 
@@ -8463,56 +7790,98 @@ import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { checkoutSchema } from "@/lib/validation/checkout";
 import { checkAndConsumeRateLimit } from "@/lib/auth/rate-limit";
 import { MissingSecretError, requireSecret } from "@/lib/auth/secrets";
+import { getClientIp } from "@/lib/auth/client-ip";
 import { getCurrentUser } from "@/lib/auth/session";
 import { signConfirmationToken, verifyConfirmationToken as verifyToken, type VerifiedConfirmation } from "@/lib/orders/confirmation-token";
+import { buildWhatsAppOrderUrl, getStoreWhatsAppNumber } from "@/lib/orders/whatsapp";
+import { isPaymentMethod, isPaymentStatus, type PaymentMethod, type PaymentStatus } from "@/lib/orders/transitions";
 
-function ipFromHeaders(h: Headers): string {
-  return h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h.get("x-real-ip") ?? "unknown";
+export type CheckoutState = { ok: boolean; error?: string; publicId?: string; token?: string; total?: number; paymentMethod?: PaymentMethod; whatsappUrl?: string; };
+
+function parseItems(value: FormDataEntryValue | null): unknown {
+  if (typeof value !== "string") return [];
+  try { return JSON.parse(value || "[]"); } catch { return null; }
 }
-
-export type CheckoutState = { ok: boolean; error?: string; publicId?: string; token?: string; total?: number };
 
 export async function createOrderAction(_prev: CheckoutState, formData: FormData): Promise<CheckoutState> {
-  try { requireSecret("AUTOMATION_WEBHOOK_SECRET"); } catch (err) {
-    if (err instanceof MissingSecretError) { console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing"); return { ok: false, error: "Service temporairement indisponible." }; }
-    throw err;
-  }
-  const raw = { customerName: formData.get("customerName"), phone: formData.get("phone"), wilayaCode: formData.get("wilayaCode"), commune: formData.get("commune"), address: formData.get("address"), deliveryType: formData.get("deliveryType"), note: formData.get("note"), paymentMethod: formData.get("paymentMethod") || "cod", items: JSON.parse((formData.get("items") as string) || "[]"), honeypot: formData.get("honeypot") || "", idempotencyKey: formData.get("idempotencyKey") || undefined };
+  try { requireSecret("AUTOMATION_WEBHOOK_SECRET"); } catch (err) { if (err instanceof MissingSecretError) { console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing"); return { ok: false, error: "Service temporairement indisponible." }; } throw err; }
+  const items = parseItems(formData.get("items"));
+  if (items === null) return { ok: false, error: "Panier invalide." };
+  const raw = { customerName: formData.get("customerName"), phone: formData.get("phone"), wilayaCode: formData.get("wilayaCode"), commune: formData.get("commune"), address: formData.get("address"), deliveryType: formData.get("deliveryType"), note: formData.get("note"), paymentMethod: formData.get("paymentMethod") || "cod", items, honeypot: formData.get("honeypot") || "", idempotencyKey: formData.get("idempotencyKey") || undefined };
   const parsed = checkoutSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const h = await headers(); const ip = ipFromHeaders(h); const phone = parsed.data.phone.replace(/[\s-]/g, "").replace(/^\+213/, "0");
-  
-  const rlIp = await checkAndConsumeRateLimit('checkout_ip', `checkout_ip:${ip}`);
+
+  const ip = getClientIp(await headers());
+  const phone = parsed.data.phone.replace(/[\s-]/g, "").replace(/^\+213/, "0");
+
+  const rlIp = await checkAndConsumeRateLimit("checkout_ip", `checkout_ip:${ip}`);
   if (!rlIp.ok) return { ok: false, error: "Trop de tentatives. Réessayez." };
-  const rlPhone = await checkAndConsumeRateLimit('checkout_phone', `checkout_phone:${phone}`);
+  const rlPhone = await checkAndConsumeRateLimit("checkout_phone", `checkout_phone:${phone}`);
   if (!rlPhone.ok) return { ok: false, error: "Trop de commandes pour ce numéro." };
-  
+
+  let waNumber: string | null = null;
+  if (parsed.data.paymentMethod === "whatsapp") {
+    waNumber = await getStoreWhatsAppNumber();
+    if (!waNumber) return { ok: false, error: "WhatsApp est temporairement indisponible. Choisissez un autre moyen de paiement." };
+  }
+
   const currentUser = await getCurrentUser();
   const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.rpc("create_order_atomic", { p_customer_name: parsed.data.customerName, p_phone: phone, p_wilaya_code: parsed.data.wilayaCode, p_commune: parsed.data.commune, p_address: parsed.data.address, p_delivery_type: parsed.data.deliveryType, p_note: parsed.data.note || null, p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never, p_payment_method: parsed.data.paymentMethod, p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(), p_honeypot: parsed.data.honeypot || null, p_customer_id: currentUser?.id ?? null } as never);
-  if (error) { const msg = error.message; if (msg.includes("insufficient_stock")) return { ok: false, error: "Stock insuffisant pour un article." }; if (msg.includes("unknown_wilaya") || msg.includes("inactive_wilaya")) return { ok: false, error: "Wilaya invalide." }; if (msg.includes("honeypot")) return { ok: false, error: "Requête rejetée." }; console.error("[checkout] rpc error", msg); return { ok: false, error: "Erreur lors de la création de la commande." }; }
-  const row = data as { public_id: string; total: number; duplicate: boolean };
+  const { data, error } = await supabase.rpc("create_order_atomic", {
+    p_customer_name: parsed.data.customerName, p_phone: phone, p_wilaya_code: parsed.data.wilayaCode, p_commune: parsed.data.commune, p_address: parsed.data.address, p_delivery_type: parsed.data.deliveryType, p_note: parsed.data.note || null, p_items: parsed.data.items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })) as unknown as never, p_payment_method: parsed.data.paymentMethod, p_idempotency_key: parsed.data.idempotencyKey ?? crypto.randomUUID(), p_honeypot: parsed.data.honeypot || null, p_customer_id: currentUser?.id ?? null,
+  } as never);
+
+  if (error) {
+    const msg = error.message;
+    if (msg.includes("insufficient_stock")) return { ok: false, error: "Stock insuffisant pour un article." };
+    if (msg.includes("unknown_wilaya") || msg.includes("inactive_wilaya")) return { ok: false, error: "Wilaya invalide." };
+    if (msg.includes("invalid_payment_method")) return { ok: false, error: "Moyen de paiement invalide." };
+    if (msg.includes("idempotency_conflict")) return { ok: false, error: "Requête en conflit. Rechargez la page." };
+    if (msg.includes("honeypot")) return { ok: false, error: "Requête rejetée." };
+    console.error("[checkout] rpc error", msg);
+    return { ok: false, error: "Erreur lors de la création de la commande." };
+  }
+
+  const row = data as { public_id: string; total?: number; duplicate?: boolean; payment_method?: string };
+  const method: PaymentMethod = isPaymentMethod(row.payment_method) ? row.payment_method : parsed.data.paymentMethod;
   const token = signConfirmationToken(row.public_id, phone);
-  return { ok: true, publicId: row.public_id, token, total: row.total };
+  let whatsappUrl: string | undefined;
+  if (method === "whatsapp") { waNumber ??= await getStoreWhatsAppNumber(); whatsappUrl = (waNumber ? await buildWhatsAppOrderUrl(row.public_id, waNumber) : null) ?? undefined; }
+  return { ok: true, publicId: row.public_id, token, total: row.total, paymentMethod: method, whatsappUrl };
 }
 
-type PaymentMethod = "cod" | "manual_baridimob" | "chargily";
-export type ConfirmedOrder = { publicId: string; name: string; phone: string; wilaya: string; commune: string; address: string; items: Array<{ name: string; size: string; color: string; quantity: number }>; subtotal: number; shipping: number; total: number; paymentMethod: PaymentMethod | null; };
+export type ConfirmedOrder = { publicId: string; name: string; phone: string; wilaya: string; commune: string; address: string; items: Array<{ name: string; size: string; color: string; quantity: number }>; subtotal: number; shipping: number; total: number; paymentMethod: PaymentMethod | null; paymentStatus: PaymentStatus | null; whatsappUrl: string | null; };
 export type VerifyConfirmationResult = { ok: true; publicId: string; order: ConfirmedOrder } | { ok: false };
-type ConfirmationRow = { public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; commune: string; address: string; subtotal: number; shipping: number; total: number; order_items: Array<{ product_name_fr: string; size: string; color_name_fr: string; quantity: number }> | null; payments: Array<{ method: string }> | null; };
-function toPaymentMethod(value: unknown): PaymentMethod | null { return value === "cod" || value === "manual_baridimob" || value === "chargily" ? value : null; }
+type ConfirmationRow = { public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; commune: string; address: string; subtotal: number; shipping: number; total: number; order_items: Array<{ product_name_fr: string; size: string; color_name_fr: string; quantity: number }> | null; payments: Array<{ method: string; status: string; created_at: string }> | null; };
+
+async function fetchOrder(publicId: string, phone?: string): Promise<VerifyConfirmationResult> {
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase.from("orders").select("public_id, customer_name, phone, wilaya_name_fr, commune, address, subtotal, shipping, total, order_items(product_name_fr, size, color_name_fr, quantity), payments(method, status, created_at)").eq("public_id", publicId).maybeSingle();
+  if (error) { console.error("[checkout] confirmation lookup failed:", error.message); return { ok: false }; }
+  const row = data as unknown as ConfirmationRow | null;
+  if (!row || (phone && row.phone !== phone)) return { ok: false };
+
+  const payment = [...(row.payments ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const waNumber = await getStoreWhatsAppNumber();
+  return {
+    ok: true, publicId: row.public_id,
+    order: {
+      publicId: row.public_id, name: row.customer_name, phone: row.phone, wilaya: row.wilaya_name_fr, commune: row.commune, address: row.address, items: (row.order_items ?? []).map((i) => ({ name: i.product_name_fr, size: i.size, color: i.color_name_fr, quantity: i.quantity })), subtotal: row.subtotal, shipping: row.shipping, total: row.total, paymentMethod: isPaymentMethod(payment?.method) ? payment.method : null, paymentStatus: isPaymentStatus(payment?.status) ? payment.status : null, whatsappUrl: waNumber ? await buildWhatsAppOrderUrl(row.public_id, waNumber) : null,
+    },
+  };
+}
 
 export async function verifyConfirmationToken(token: string): Promise<VerifyConfirmationResult> {
   if (typeof token !== "string" || token.length < 20 || token.length > 1000) return { ok: false };
   let claims: VerifiedConfirmation | null;
   try { claims = verifyToken(token); } catch (err) { if (err instanceof MissingSecretError) { console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing: cannot verify confirmation token"); return { ok: false }; } throw err; }
   if (!claims) return { ok: false };
-  const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.from("orders").select("public_id, customer_name, phone, wilaya_name_fr, commune, address, subtotal, shipping, total, order_items(product_name_fr, size, color_name_fr, quantity), payments(method)").eq("public_id", claims.publicId).maybeSingle();
-  if (error) { console.error("[checkout] confirmation lookup failed:", error.message); return { ok: false }; }
-  const row = data as unknown as ConfirmationRow | null;
-  if (!row || row.phone !== claims.phone) return { ok: false };
-  return { ok: true, publicId: row.public_id, order: { publicId: row.public_id, name: row.customer_name, phone: row.phone, wilaya: row.wilaya_name_fr, commune: row.commune, address: row.address, items: (row.order_items ?? []).map((i) => ({ name: i.product_name_fr, size: i.size, color: i.color_name_fr, quantity: i.quantity })), subtotal: row.subtotal, shipping: row.shipping, total: row.total, paymentMethod: toPaymentMethod(row.payments?.[0]?.method) } };
+  return fetchOrder(claims.publicId, claims.phone);
+}
+
+export async function getOrderByPublicId(publicId: string): Promise<VerifyConfirmationResult> {
+  if (typeof publicId !== "string" || !publicId.startsWith("RS-")) return { ok: false };
+  return fetchOrder(publicId);
 }
 
 
@@ -8827,8 +8196,8 @@ import {
   type OrderFilters,
   type ProofKind,
   type ProofLink,
-  type ProofQueue,
-  type ProofQueueItem,
+  
+  
 } from '@/lib/admin/types';
 
 const PROOF_BUCKET = 'payment-proofs';
@@ -8988,8 +8357,6 @@ type DbPaymentRow = { id: string; method: PaymentMethod; status: PaymentStatus; 
 type DbHistoryRow = { id: string; from_status: OrderStatus | null; to_status: OrderStatus; note: string | null; changed_by: string | null; created_at: string; };
 type DbOrderDetailRow = { id: string; public_id: string; customer_name: string; phone: string; wilaya_code: number; wilaya_name_fr: string; wilaya_name_ar: string; commune: string; address: string; delivery_type: DeliveryType; note: string | null; subtotal: number; shipping: number; total: number; status: OrderStatus; carrier: string | null; tracking_number: string | null; shipped_at: string | null; delivered_at: string | null; created_at: string; items: DbItemRow[] | null; payments: DbPaymentRow[] | null; history: DbHistoryRow[] | null; };
 type DbProfileRow = { id: string; email: string | null; full_name: string | null; };
-type DbQueueRow = { id: string; order_id: string; status: PaymentStatus; amount: number; proof_path: string | null; reject_reason: string | null; verified_at: string | null; updated_at: string; order: { public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; status: OrderStatus; } | null; };
-
 type ProofRequest = { key: string; orderId: string; path: string; };
 
 async function signProofLinks(requests: readonly ProofRequest[]): Promise<Map<string, ProofLink>> {
@@ -9147,38 +8514,7 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   });
 }
 
-const QUEUE_SELECT = 'id, order_id, status, amount, proof_path, reject_reason, verified_at, updated_at, order:orders!inner(public_id, customer_name, phone, wilaya_name_fr, status)';
 
-function mapQueueRow(row: DbQueueRow, proof: ProofLink | null): ProofQueueItem | null {
-  if (!row.order) return null;
-  return { paymentId: row.id, orderId: row.order_id, publicId: row.order.public_id, customerName: row.order.customer_name, phone: row.order.phone, wilayaName: row.order.wilaya_name_fr, orderStatus: row.order.status, amount: row.amount, status: row.status, proofPath: row.proof_path, proof, rejectReason: row.reject_reason, uploadedAt: row.updated_at, reviewedAt: row.verified_at };
-}
-
-export async function listProofQueue(): Promise<ProofQueue> {
-  await requireAdmin();
-  const supabase = await createSupabaseServerClient();
-
-  const [toVerifyRes, awaitingRes, rejectedRes] = await Promise.all([
-    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'awaiting_verification').not('proof_path', 'is', null).order('updated_at', { ascending: true }).limit(100),
-    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'awaiting_verification').is('proof_path', null).order('created_at', { ascending: true }).limit(100),
-    supabase.from('payments').select(QUEUE_SELECT).eq('method', 'manual_baridimob').eq('status', 'failed').not('reject_reason', 'is', null).order('verified_at', { ascending: false }).limit(20),
-  ]);
-
-  if (toVerifyRes.error) throw toVerifyRes.error;
-  if (awaitingRes.error) throw awaitingRes.error;
-  if (rejectedRes.error) throw rejectedRes.error;
-
-  const toVerifyRows = toVerifyRes.data as unknown as DbQueueRow[];
-  const awaitingRows = awaitingRes.data as unknown as DbQueueRow[];
-  const rejectedRows = rejectedRes.data as unknown as DbQueueRow[];
-
-  const proofLinks = await signProofLinks(toVerifyRows.filter((r) => r.proof_path !== null).map((r) => ({ key: r.id, orderId: r.order_id, path: r.proof_path as string })));
-
-  const toItems = (rows: DbQueueRow[], withProof: boolean): ProofQueueItem[] =>
-    rows.map((r) => mapQueueRow(r, withProof ? (proofLinks.get(r.id) ?? null) : null)).filter((item): item is ProofQueueItem => item !== null);
-
-  return { toVerify: toItems(toVerifyRows, true), awaitingProof: toItems(awaitingRows, false), rejected: toItems(rejectedRows, false) };
-}
 
 
 
@@ -9250,7 +8586,7 @@ import type { PaymentMethod, PaymentStatus } from '@/lib/orders/transitions';
  */
 export function amountToCollect(method: PaymentMethod | null, status: PaymentStatus | null, total: number): number {
   if (method === null || status === null) return total;
-  if (method === 'cod' && status !== 'paid' && status !== 'refunded') return total;
+  if ((method === 'cod' || method === 'whatsapp') && status !== 'paid' && status !== 'refunded') return total;
   return 0;
 }
 
@@ -9292,14 +8628,14 @@ export const DELIVERY_TYPE_LABELS: Readonly<Record<DeliveryType, BilingualLabel>
 
 export const PAYMENT_METHOD_SLIP_LABELS: Readonly<Record<PaymentMethod, BilingualLabel>> = {
   cod: { fr: 'Paiement à la livraison', ar: 'الدفع عند الاستلام' },
-  manual_baridimob: { fr: 'BaridiMob / CCP', ar: 'بريدي موب / CCP' },
+  whatsapp: { fr: 'Commande WhatsApp', ar: 'طلب عبر واتساب' },
   chargily: { fr: 'Carte (CIB / Edahabia)', ar: 'بطاقة (CIB / الذهبية)' },
 };
 
 /** True when the order is prepaid but the money was never verified (the slip must warn). */
 export function slipPaymentWarning(method: PaymentMethod | null, status: PaymentStatus | null): boolean {
   if (method === null || status === null) return false;
-  return (method === 'manual_baridimob' || method === 'chargily') && status !== 'paid';
+  return method === 'chargily' && status !== 'paid';
 }
 
 
@@ -9462,32 +8798,6 @@ export type DashboardMetrics = {
   lowStockItems: LowStockItem[];
 };
 
-// ---------------------------------------------------------------------------
-// BaridiMob verification queue
-// ---------------------------------------------------------------------------
-
-export type ProofQueueItem = {
-  paymentId: string;
-  orderId: string;
-  publicId: string;
-  customerName: string;
-  phone: string;
-  wilayaName: string;
-  orderStatus: OrderStatus;
-  amount: number;
-  status: PaymentStatus;
-  proofPath: string | null;
-  proof: ProofLink | null;
-  rejectReason: string | null;
-  uploadedAt: string;
-  reviewedAt: string | null;
-};
-
-export type ProofQueue = {
-  toVerify: ProofQueueItem[];
-  awaitingProof: ProofQueueItem[];
-  rejected: ProofQueueItem[];
-};
 
 
 
@@ -9604,6 +8914,20 @@ export async function requireAdmin(): Promise<CurrentUser> {
 
 
 ================================================
+FILE: lib/auth/client-ip.ts
+================================================
+import 'server-only';
+
+export function getClientIp(h: Headers): string {
+  const real = h.get('x-real-ip')?.trim();
+  if (real) return real.slice(0, 64);
+  const last = h.get('x-forwarded-for')?.split(',').pop()?.trim();
+  return last ? last.slice(0, 64) : 'unknown';
+}
+
+
+
+================================================
 FILE: lib/auth/otp.ts
 ================================================
 import 'server-only';
@@ -9703,7 +9027,7 @@ FILE: lib/auth/rate-limit.ts
 import 'server-only';
 import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
 
-export type RateLimitBucket = 'login' | 'register' | 'otp_request' | 'otp_verify' | 'checkout_ip' | 'checkout_phone' | 'client_error';
+export type RateLimitBucket = 'login' | 'register' | 'otp_request' | 'otp_verify' | 'checkout_ip' | 'checkout_phone' | 'client_error' | 'payment_init';
 export type RateLimitResult = { ok: true; remaining: number } | { ok: false; retryAfterSeconds: number };
 
 const WINDOWS: Record<RateLimitBucket, { max: number; windowSec: number }> = {
@@ -9714,6 +9038,7 @@ const WINDOWS: Record<RateLimitBucket, { max: number; windowSec: number }> = {
   checkout_ip: { max: 20, windowSec: 15 * 60 },
   checkout_phone: { max: 5, windowSec: 60 * 60 },
   client_error: { max: 30, windowSec: 10 * 60 },
+  payment_init: { max: 10, windowSec: 60 * 60 },
 };
 
 export async function checkAndConsumeRateLimit(bucket: RateLimitBucket, identifier: string): Promise<RateLimitResult> {
@@ -10383,7 +9708,7 @@ export function transitionRestocks(to: OrderStatus): boolean {
 // Payments
 // ---------------------------------------------------------------------------
 
-export const PAYMENT_METHODS = ['cod', 'manual_baridimob', 'chargily'] as const;
+export const PAYMENT_METHODS = ['cod', 'chargily', 'whatsapp'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const PAYMENT_STATUSES = ['pending', 'awaiting_verification', 'paid', 'failed', 'refunded'] as const;
@@ -10401,12 +9726,9 @@ export function isPaymentStatus(value: unknown): value is PaymentStatus {
  * Prepaid orders (BaridiMob / Chargily) cannot be confirmed by hand until the
  * money is verified. Mirrors the `payment_not_verified` guard in the database.
  */
-export function confirmationBlockedByPayment(
-  method: PaymentMethod | null,
-  status: PaymentStatus | null,
-): boolean {
+export function confirmationBlockedByPayment(method: PaymentMethod | null, status: PaymentStatus | null,): boolean {
   if (method === null || status === null) return false;
-  return (method === 'manual_baridimob' || method === 'chargily') && status !== 'paid';
+  return method === 'chargily' && status !== 'paid';
 }
 
 // ---------------------------------------------------------------------------
@@ -10433,7 +9755,7 @@ export const ACTION_LABELS_FR: Readonly<Record<OrderStatus, string>> = {
 
 export const PAYMENT_METHOD_LABELS_FR: Readonly<Record<PaymentMethod, string>> = {
   cod: 'Paiement à la livraison',
-  manual_baridimob: 'BaridiMob / CCP',
+  whatsapp: 'WhatsApp',
   chargily: 'Carte (Chargily)',
 };
 
@@ -10444,6 +9766,37 @@ export const PAYMENT_STATUS_LABELS_FR: Readonly<Record<PaymentStatus, string>> =
   failed: 'Échoué / rejeté',
   refunded: 'Remboursé',
 };
+
+
+
+================================================
+FILE: lib/orders/whatsapp.ts
+================================================
+import 'server-only';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
+import { formatPrice, generateWhatsAppUrl } from '@/lib/format';
+
+const NUMBER_RE = /^[0-9]{9,15}$/;
+
+export async function getStoreWhatsAppNumber(): Promise<string | null> {
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase.from('settings').select('value').eq('key', 'whatsapp_number').eq('is_public', true).maybeSingle();
+  if (error || !data) return null;
+  const digits = String(data.value).replace(/[^0-9]/g, '');
+  return NUMBER_RE.test(digits) ? digits : null;
+}
+
+type Row = { public_id: string; customer_name: string; total: number; wilaya_name_fr: string; commune: string; order_items: { product_name_fr: string; size: string; color_name_fr: string; quantity: number }[] | null; };
+
+export async function buildWhatsAppOrderUrl(publicId: string, number: string): Promise<string | null> {
+  const supabase = createSupabaseServiceRoleClient();
+  const { data, error } = await supabase.from('orders').select('public_id, customer_name, total, wilaya_name_fr, commune, order_items(product_name_fr, size, color_name_fr, quantity)').eq('public_id', publicId).maybeSingle();
+  if (error || !data) return null;
+  const row = data as unknown as Row;
+  const lines = (row.order_items ?? []).slice(0, 12).map((i) => `- ${i.product_name_fr} × ${i.quantity} (${i.size}, ${i.color_name_fr})`);
+  const message = [`Bonjour RadiaStore, je confirme ma commande ${row.public_id}.`, 'Articles :', ...lines, `Total : ${formatPrice(row.total)} (livraison incluse)`, `Client : ${row.customer_name} — ${row.wilaya_name_fr}, ${row.commune}`].join('\n');
+  return generateWhatsAppUrl(number, message);
+}
 
 
 
@@ -10461,6 +9814,40 @@ export async function sendOtpSms(phone: string, code: string): Promise<OtpSendRe
   }
   console.error('[otp] No SMS/WhatsApp gateway configured. Refusing to silently drop the code.');
   return { ok: false, error: 'sms_gateway_not_configured' };
+}
+
+
+
+================================================
+FILE: lib/payments/chargily-client.ts
+================================================
+import 'server-only';
+import { ChargilyClient } from '@chargily/chargily-pay';
+import { requireSecret } from '@/lib/auth/secrets';
+import { getChargilyMode } from '@/lib/payments/chargily-mode';
+
+export class ChargilyConfigError extends Error {
+  constructor(mode: string) {
+    super(`chargily_key_mode_mismatch:${mode}`);
+    this.name = 'ChargilyConfigError';
+  }
+}
+
+export function createChargilyClient(): ChargilyClient {
+  const mode = getChargilyMode();
+  const apiKey = requireSecret('CHARGILY_SECRET_KEY');
+  if (!apiKey.startsWith(`${mode}_`)) throw new ChargilyConfigError(mode);
+  return new ChargilyClient({ api_key: apiKey, mode });
+}
+
+
+
+================================================
+FILE: lib/payments/chargily-mode.ts
+================================================
+export type ChargilyMode = 'test' | 'live';
+export function getChargilyMode(): ChargilyMode {
+  return process.env.CHARGILY_MODE === 'live' ? 'live' : 'test';
 }
 
 
@@ -11008,7 +10395,7 @@ export const checkoutSchema = z.object({
   address: z.string().trim().min(10).max(500),
   deliveryType: z.enum(["home", "desk"]),
   note: z.string().trim().max(500).optional().or(z.literal("")),
-  paymentMethod: z.enum(["cod", "manual_baridimob", "chargily"]),
+  paymentMethod: z.enum(["cod", "chargily", "whatsapp"]),
   items: z.array(checkoutItemSchema).min(1).max(20),
   honeypot: z.string().max(0).optional().or(z.literal("")), 
   idempotencyKey: z.string().uuid().optional(),
@@ -11485,15 +10872,15 @@ create temp table _seed (
 
 insert into _seed (n, hours_ago, status, method, pay_status, wilaya, customer, phone, delivery, commune, address, note, item_count, carrier, tracking, with_proof, reject_reason, delivered_hours_ago) values
  (1,   1, 'new',       'cod',              'pending',               16, 'Amina Benali',     '0555123401', 'home', 'Alger Centre',  '12 Rue Didouche Mourad',          'Appeler avant de livrer',  2, null,        null,           false, null, null),
- (2,   2, 'new',       'manual_baridimob', 'awaiting_verification', 31, 'Sofiane Haddad',   '0661123402', 'home', 'Bir El Djir',   'Cite 1200 logements, bat C',      null,                       1, null,        null,           true,  null, null),
- (3,   3, 'new',       'manual_baridimob', 'awaiting_verification', 25, 'Lamia Cherif',     '0770123403', 'desk', 'Constantine',   'Bureau Yalidine El Khroub',       null,                       1, null,        null,           false, null, null),
- (4,  30, 'new',       'manual_baridimob', 'failed',                 9, 'Rachid Mansouri',   '0550123404', 'home', 'Blida',         '5 Rue des Martyrs',               null,                       2, null,        null,           true,  'Capture illisible, merci de renvoyer le recu', null),
+ (2,   2, 'new',       'chargily', 'pending', 31, 'Sofiane Haddad',   '0661123402', 'home', 'Bir El Djir',   'Cite 1200 logements, bat C',      null,                       1, null,        null,           true,  null, null),
+ (3,   3, 'new',       'chargily', 'pending', 25, 'Lamia Cherif',     '0770123403', 'desk', 'Constantine',   'Bureau Yalidine El Khroub',       null,                       1, null,        null,           false, null, null),
+ (4,  30, 'new',       'chargily', 'failed',                 9, 'Rachid Mansouri',   '0550123404', 'home', 'Blida',         '5 Rue des Martyrs',               null,                       2, null,        null,           true,  'Capture illisible, merci de renvoyer le recu', null),
  (5,   5, 'confirmed', 'cod',              'pending',               19, 'Nadia Bouzid',      '0662123405', 'home', 'Setif',         'Hay El Hidhab, villa 14',         null,                       3, null,        null,           false, null, null),
  (6,   6, 'confirmed', 'chargily',         'paid',                  16, 'Yacine Meziane',    '0771123406', 'desk', 'Bab Ezzouar',   'Bureau ZR Express Bab Ezzouar',   null,                       1, null,        null,           false, null, null),
  (7,  26, 'shipped',   'cod',              'pending',               13, 'Karima Belkacem',   '0553123407', 'home', 'Tlemcen',       '8 Boulevard Colonel Lotfi',       null,                       2, 'Yalidine',  'YAL-889234',   false, null, null),
  (8,   9, 'delivered', 'cod',              'paid',                  16, 'Sarah Kaci',        '0664123408', 'home', 'Hydra',         '3 Chemin Doudou Mokhtar',         null,                       2, 'ZR Express','ZR-4410021',   false, null, 1),
  (9,  50, 'delivered', 'cod',              'paid',                  31, 'Omar Benyoucef',    '0774123409', 'home', 'Oran',          '22 Rue Larbi Ben M''hidi',        null,                       1, 'Yalidine',  'YAL-770112',   false, null, 24),
- (10, 52, 'delivered', 'manual_baridimob', 'paid',                   5, 'Imene Ferhat',      '0556123410', 'desk', 'Batna',         'Bureau Maystro Batna',            null,                       2, 'Maystro',   'MAY-33019',    true,  null, 30),
+ (10, 52, 'delivered', 'chargily', 'paid',                   5, 'Imene Ferhat',      '0556123410', 'desk', 'Batna',         'Bureau Maystro Batna',            null,                       2, 'Maystro',   'MAY-33019',    true,  null, 30),
  (11, 56, 'cancelled', 'cod',              'failed',                15, 'Walid Rahmani',     '0667123411', 'home', 'Tizi Ouzou',    'Rue de la Liberte',               'Client injoignable',       1, null,        null,           false, null, null),
  (12, 75, 'returned',  'cod',              'failed',                 6, 'Soumia Amrani',     '0777123412', 'home', 'Bejaia',        '14 Rue Hamma Loulou',             'Taille incorrecte',        1, 'ZR Express','ZR-4409876',   false, null, null);
 
@@ -13394,6 +12781,345 @@ grant select, insert, update, delete on public.phone_otp_codes to service_role;
 
 
 ================================================
+FILE: supabase/migrations/0026_payment_pivot.sql
+================================================
+-- 0026_payment_pivot.sql — Step 10.5
+insert into public.audit_log (actor, action, target_id, meta)
+select null, 'payment.legacy_baridimob_migrated', p.id::text,
+       jsonb_build_object('order_id', p.order_id, 'status', p.status, 'amount', p.amount, 'proof_path', p.proof_path)
+  from public.payments p
+ where p.method = 'manual_baridimob';
+
+update public.payments p
+   set method = 'cod',
+       status = case
+         when p.status in ('paid', 'refunded') then p.status
+         when o.status in ('cancelled', 'returned') then 'failed'::public.payment_status
+         else 'pending'::public.payment_status
+       end,
+       proof_path = null,
+       reject_reason = null
+  from public.orders o
+ where o.id = p.order_id and p.method = 'manual_baridimob';
+
+alter table public.payments drop constraint if exists payments_method_check;
+alter table public.payments add constraint payments_method_check
+  check (method in ('cod', 'chargily', 'whatsapp'));
+
+drop function if exists public.admin_review_payment(uuid, boolean, uuid, text, text);
+drop index if exists public.payments_review_queue_idx;
+drop policy if exists payment_proofs_admin_all on storage.objects;
+
+create or replace function public.create_order_atomic(
+  p_customer_name text,
+  p_phone text,
+  p_wilaya_code int,
+  p_commune text,
+  p_address text,
+  p_delivery_type public.delivery_type,
+  p_note text,
+  p_items jsonb,
+  p_payment_method text,
+  p_idempotency_key text,
+  p_honeypot text,
+  p_customer_id uuid default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order_id uuid;
+  v_public_id text;
+  v_subtotal int := 0;
+  v_shipping int;
+  v_total int;
+  v_wilaya_fr text;
+  v_wilaya_ar text;
+  v_item jsonb;
+  v_variant record;
+  v_existing record;
+  v_unit_price int;
+  v_qty int;
+  v_lines jsonb := '[]'::jsonb;
+begin
+  if p_honeypot is not null and length(trim(p_honeypot)) > 0 then raise exception 'honeypot' using errcode = 'P0001'; end if;
+  if p_payment_method is null or p_payment_method not in ('cod', 'chargily', 'whatsapp') then raise exception 'invalid_payment_method' using errcode = 'P0001'; end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 20 then raise exception 'empty_order' using errcode = 'P0001'; end if;
+  if p_customer_id is not null and not exists (select 1 from auth.users where id = p_customer_id) then raise exception 'invalid_customer' using errcode = 'P0001'; end if;
+
+  if p_idempotency_key is not null then
+    select o.id, o.public_id, o.phone, o.subtotal, o.shipping, o.total,
+           (select pay.method from public.payments pay where pay.order_id = o.id order by pay.created_at desc, pay.id desc limit 1) as method
+      into v_existing from public.orders o where o.idempotency_key = p_idempotency_key;
+    if found then
+      if v_existing.phone <> trim(p_phone) then raise exception 'idempotency_conflict' using errcode = 'P0001'; end if;
+      return jsonb_build_object('order_id', v_existing.id, 'public_id', v_existing.public_id, 'total', v_existing.total, 'shipping', v_existing.shipping, 'subtotal', v_existing.subtotal, 'payment_method', v_existing.method, 'duplicate', true);
+    end if;
+  end if;
+
+  select name_fr, name_ar into v_wilaya_fr, v_wilaya_ar from public.wilayas where code = p_wilaya_code and is_active = true;
+  if not found then raise exception 'unknown_wilaya' using errcode = 'P0002'; end if;
+
+  v_shipping := public.get_shipping_fee(p_wilaya_code, p_delivery_type);
+
+  for v_item in select e.value from jsonb_array_elements(p_items) as e order by (e.value ->> 'variant_id')::uuid
+  loop
+    v_qty := (v_item ->> 'quantity')::int;
+    if v_qty is null or v_qty <= 0 or v_qty > 10 then raise exception 'invalid_quantity' using errcode = 'P0001'; end if;
+
+    select pv.id, pv.product_id, pv.stock, pv.size, pv.color_name_fr, pv.color_name_ar, p.price, p.sale_price, p.is_active, p.name_fr, p.name_ar
+      into v_variant from public.product_variants pv join public.products p on p.id = pv.product_id
+     where pv.id = (v_item ->> 'variant_id')::uuid for update of pv;
+
+    if not found or not v_variant.is_active then raise exception 'invalid_variant' using errcode = 'P0001'; end if;
+    if v_variant.stock < v_qty then raise exception 'insufficient_stock' using errcode = 'P0001'; end if;
+
+    v_unit_price := coalesce(v_variant.sale_price, v_variant.price);
+    v_subtotal := v_subtotal + v_unit_price * v_qty;
+    update public.product_variants set stock = stock - v_qty where id = v_variant.id;
+    v_lines := v_lines || jsonb_build_array(jsonb_build_object(
+      'variant_id', v_variant.id, 'product_id', v_variant.product_id, 'name_fr', v_variant.name_fr, 'name_ar', v_variant.name_ar,
+      'size', v_variant.size, 'color_name_fr', v_variant.color_name_fr, 'color_name_ar', v_variant.color_name_ar,
+      'unit_price', v_unit_price, 'quantity', v_qty));
+  end loop;
+
+  if v_subtotal <= 0 then raise exception 'empty_order' using errcode = 'P0001'; end if;
+  v_total := v_subtotal + v_shipping;
+  v_public_id := 'RS-' || to_char(now(), 'YYYYMMDD') || '-' || upper(substr(md5(gen_random_uuid()::text), 1, 8));
+
+  insert into public.orders (public_id, customer_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, note, subtotal, shipping, total, status, idempotency_key)
+  values (v_public_id, p_customer_id, trim(p_customer_name), trim(p_phone), p_wilaya_code, v_wilaya_fr, v_wilaya_ar, trim(p_commune), trim(p_address), p_delivery_type, nullif(trim(p_note), ''), v_subtotal, v_shipping, v_total, 'new', p_idempotency_key)
+  returning id into v_order_id;
+
+  insert into public.order_items (order_id, product_id, variant_id, product_name_fr, product_name_ar, size, color_name_fr, color_name_ar, unit_price, quantity, line_total)
+  select v_order_id, (l.line ->> 'product_id')::uuid, (l.line ->> 'variant_id')::uuid, l.line ->> 'name_fr', l.line ->> 'name_ar', l.line ->> 'size', l.line ->> 'color_name_fr', l.line ->> 'color_name_ar', (l.line ->> 'unit_price')::int, (l.line ->> 'quantity')::int, (l.line ->> 'unit_price')::int * (l.line ->> 'quantity')::int
+    from jsonb_array_elements(v_lines) as l(line);
+
+  insert into public.payments (order_id, method, status, amount) values (v_order_id, p_payment_method, 'pending'::public.payment_status, v_total);
+  insert into public.order_status_history (order_id, from_status, to_status, note) values (v_order_id, null, 'new', 'order.created');
+  insert into public.automation_events (order_id, event_type, payload) values (v_order_id, 'order.created', jsonb_build_object('public_id', v_public_id, 'total', v_total, 'method', p_payment_method));
+  insert into public.audit_log (actor, action, target_id, meta) values (p_customer_id, 'order.created', v_order_id::text, jsonb_build_object('public_id', v_public_id));
+
+  return jsonb_build_object('order_id', v_order_id, 'public_id', v_public_id, 'total', v_total, 'shipping', v_shipping, 'subtotal', v_subtotal, 'payment_method', p_payment_method, 'duplicate', false);
+end;
+$$;
+
+create or replace function public._apply_order_transition(p_order_id uuid, p_to public.order_status, p_actor uuid, p_expected_from public.order_status, p_note text, p_carrier text, p_tracking_number text, p_source text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_order public.orders%rowtype; v_payment public.payments%rowtype; v_has_payment boolean; v_refund_required boolean := false; v_note text := nullif(trim(coalesce(p_note, '')), ''); v_carrier text := nullif(trim(coalesce(p_carrier, '')), ''); v_tracking text := nullif(trim(coalesce(p_tracking_number, '')), '');
+begin
+  select * into v_order from public.orders where id = p_order_id for update;
+  if not found then raise exception 'order_not_found' using errcode = 'P0002'; end if;
+  if p_expected_from is not null and v_order.status <> p_expected_from then raise exception 'stale_status' using errcode = 'P0001'; end if;
+  if not public.order_transition_allowed(v_order.status, p_to) then raise exception 'illegal_transition' using errcode = 'P0001', detail = v_order.status::text || ' -> ' || p_to::text; end if;
+  select * into v_payment from public.payments where order_id = p_order_id order by created_at desc, id desc limit 1 for update; v_has_payment := found;
+  if p_to = 'confirmed' and v_has_payment and v_payment.method = 'chargily' and v_payment.status <> 'paid' then raise exception 'payment_not_verified' using errcode = 'P0001'; end if;
+  if p_to = 'shipped' then
+    update public.orders set status = p_to, carrier = v_carrier, tracking_number = v_tracking, shipped_at = now() where id = p_order_id;
+  elsif p_to = 'delivered' then
+    update public.orders set status = p_to, delivered_at = now() where id = p_order_id;
+    if v_has_payment and v_payment.method in ('cod', 'whatsapp') and v_payment.status = 'pending' then update public.payments set status = 'paid', verified_by = p_actor, verified_at = now() where id = v_payment.id; end if;
+  elsif p_to in ('cancelled', 'returned') then
+    update public.orders set status = p_to where id = p_order_id;
+    update public.product_variants pv set stock = pv.stock + s.qty from (select variant_id, sum(quantity)::int as qty from public.order_items where order_id = p_order_id group by variant_id) s where pv.id = s.variant_id;
+    if v_has_payment then
+      if v_payment.status in ('pending', 'awaiting_verification') then update public.payments set status = 'failed' where id = v_payment.id;
+      elsif v_payment.status = 'paid' then v_refund_required := true; end if;
+    end if;
+  else
+    update public.orders set status = p_to where id = p_order_id;
+  end if;
+  insert into public.order_status_history (order_id, from_status, to_status, changed_by, note) values (p_order_id, v_order.status, p_to, p_actor, coalesce(v_note, p_source));
+  insert into public.audit_log (actor, action, target_id, meta) values (p_actor, 'order.status_changed', p_order_id::text, jsonb_build_object('public_id', v_order.public_id, 'from', v_order.status, 'to', p_to, 'source', p_source, 'refund_required', v_refund_required, 'carrier', v_carrier, 'tracking_number', v_tracking));
+  insert into public.automation_events (order_id, event_type, payload) values (p_order_id, 'order.status_changed', jsonb_build_object('public_id', v_order.public_id, 'from', v_order.status, 'to', p_to, 'carrier', v_carrier, 'tracking_number', v_tracking));
+  return jsonb_build_object('order_id', p_order_id, 'public_id', v_order.public_id, 'from', v_order.status, 'to', p_to, 'refund_required', v_refund_required);
+end;
+$$;
+
+drop function if exists public.process_chargily_event(text, text, uuid, int, jsonb);
+create or replace function public.process_chargily_event(p_event_id text, p_event_type text, p_order_id uuid, p_amount int, p_payload jsonb, p_checkout_id text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_inserted int; v_order public.orders%rowtype; v_payment public.payments%rowtype;
+begin
+  if p_event_id is null or length(trim(p_event_id)) = 0 then raise exception 'invalid_event' using errcode = 'P0001'; end if;
+  if p_order_id is not null then select * into v_order from public.orders where id = p_order_id for update; if not found then raise exception 'order_not_found' using errcode = 'P0002'; end if; end if;
+  insert into public.chargily_events (event_id, order_id, payload) values (p_event_id, p_order_id, coalesce(p_payload, '{}'::jsonb)) on conflict (event_id) do nothing; get diagnostics v_inserted = row_count;
+  if v_inserted = 0 then return jsonb_build_object('duplicate', true, 'processed', false); end if;
+  if p_order_id is null or p_event_type not in ('checkout.paid', 'payment.succeeded', 'checkout.failed', 'checkout.expired') then return jsonb_build_object('duplicate', false, 'processed', false); end if;
+  select * into v_payment from public.payments where order_id = p_order_id and method = 'chargily' order by created_at desc, id desc limit 1 for update; if not found then raise exception 'payment_not_found' using errcode = 'P0002'; end if;
+  if p_event_type in ('checkout.failed', 'checkout.expired') then
+    if v_payment.status = 'pending' and (v_payment.external_ref is null or v_payment.external_ref = p_checkout_id) then
+      update public.payments set status = 'failed' where id = v_payment.id;
+      insert into public.audit_log (actor, action, target_id, meta) values (null, 'payment.chargily_' || split_part(p_event_type, '.', 2), v_payment.id::text, jsonb_build_object('order_id', v_order.id, 'public_id', v_order.public_id, 'event_id', p_event_id));
+    end if;
+    return jsonb_build_object('duplicate', false, 'processed', true, 'order_id', v_order.id);
+  end if;
+  if v_payment.external_ref is not null and p_checkout_id is distinct from v_payment.external_ref then raise exception 'checkout_mismatch' using errcode = 'P0001'; end if;
+  if p_amount is not null and p_amount <> v_payment.amount then raise exception 'amount_mismatch' using errcode = 'P0001'; end if;
+  if v_payment.status = 'paid' then return jsonb_build_object('duplicate', false, 'processed', false, 'already_paid', true); end if;
+  update public.payments set status = 'paid', external_ref = coalesce(external_ref, p_event_id), verified_at = now() where id = v_payment.id;
+  insert into public.audit_log (actor, action, target_id, meta) values (null, 'payment.chargily_paid', v_payment.id::text, jsonb_build_object('order_id', v_order.id, 'public_id', v_order.public_id, 'event_id', p_event_id, 'order_status', v_order.status));
+  insert into public.automation_events (order_id, event_type, payload) values (v_order.id, 'payment.chargily_paid', jsonb_build_object('public_id', v_order.public_id, 'amount', v_payment.amount, 'event_id', p_event_id));
+  if v_order.status = 'new' then perform public._apply_order_transition(v_order.id, 'confirmed', null, 'new', 'chargily.paid', null, null, 'chargily');
+  elsif v_order.status in ('cancelled', 'returned') then insert into public.audit_log (actor, action, target_id, meta) values (null, 'payment.paid_on_closed_order', v_order.id::text, jsonb_build_object('public_id', v_order.public_id, 'order_status', v_order.status, 'event_id', p_event_id, 'refund_required', true)); end if;
+  return jsonb_build_object('duplicate', false, 'processed', true, 'order_id', v_order.id);
+end; $$;
+
+create or replace function public.attach_chargily_checkout(p_order_id uuid, p_checkout_id text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_order public.orders%rowtype; v_payment public.payments%rowtype;
+begin
+  if p_order_id is null or p_checkout_id is null or length(trim(p_checkout_id)) = 0 then raise exception 'invalid_input' using errcode = 'P0001'; end if;
+  select * into v_order from public.orders where id = p_order_id for update; if not found then raise exception 'order_not_found' using errcode = 'P0002'; end if;
+  if v_order.status <> 'new' then raise exception 'order_closed' using errcode = 'P0001'; end if;
+  select * into v_payment from public.payments where order_id = p_order_id and method = 'chargily' order by created_at desc, id desc limit 1 for update; if not found then raise exception 'payment_not_found' using errcode = 'P0002'; end if;
+  if v_payment.status not in ('pending', 'failed') then raise exception 'not_payable' using errcode = 'P0001'; end if;
+  update public.payments set external_ref = trim(p_checkout_id), status = 'pending' where id = v_payment.id;
+  insert into public.audit_log (actor, action, target_id, meta) values (null, 'payment.chargily_checkout_attached', v_payment.id::text, jsonb_build_object('order_id', v_order.id, 'public_id', v_order.public_id, 'checkout_id', trim(p_checkout_id)));
+  return jsonb_build_object('ok', true);
+end; $$;
+
+create or replace function public.expire_unpaid_online_orders(p_minutes int default 60) returns int language plpgsql security definer set search_path = '' as $$
+declare v_id uuid; v_count int := 0;
+begin
+  if p_minutes is null or p_minutes < 15 then raise exception 'invalid_minutes' using errcode = 'P0001'; end if;
+  for v_id in select o.id from public.orders o where o.status = 'new' and o.created_at < now() - make_interval(mins => p_minutes) and exists (select 1 from public.payments p where p.order_id = o.id and p.method = 'chargily' and p.status in ('pending', 'failed')) order by o.created_at limit 200 for update of o skip locked
+  loop
+    perform public._apply_order_transition(v_id, 'cancelled', null, 'new', 'auto-expired: unpaid online payment', null, null, 'system'); v_count := v_count + 1;
+  end loop;
+  return v_count;
+end; $$;
+
+revoke all on function public.process_chargily_event(text, text, uuid, int, jsonb, text) from public, anon, authenticated;
+grant execute on function public.process_chargily_event(text, text, uuid, int, jsonb, text) to service_role;
+revoke all on function public.attach_chargily_checkout(uuid, text) from public, anon, authenticated;
+grant execute on function public.attach_chargily_checkout(uuid, text) to service_role;
+revoke all on function public.expire_unpaid_online_orders(int) from public, anon, authenticated;
+grant execute on function public.expire_unpaid_online_orders(int) to service_role;
+
+
+
+================================================
+FILE: supabase/migrations/0027_fix_rpc_columns.sql
+================================================
+-- 0027_fix_rpc_columns.sql
+-- Fix missing columns in production DB before the RPC can work.
+
+-- 1. Fix order_status_history table (missing 'note' and 'changed_by')
+alter table public.order_status_history 
+  add column if not exists note text,
+  add column if not exists changed_by uuid references auth.users(id) on delete set null;
+
+-- 2. Ensure customer_id exists on orders
+alter table public.orders
+  add column if not exists customer_id uuid references auth.users(id) on delete set null;
+
+-- 3. Re-apply create_order_atomic (using Claude's exact safe version)
+create or replace function public.create_order_atomic(
+  p_customer_name text,
+  p_phone text,
+  p_wilaya_code int,
+  p_commune text,
+  p_address text,
+  p_delivery_type public.delivery_type,
+  p_note text,
+  p_items jsonb,
+  p_payment_method text,
+  p_idempotency_key text,
+  p_honeypot text,
+  p_customer_id uuid default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order_id uuid;
+  v_public_id text;
+  v_subtotal int := 0;
+  v_shipping int;
+  v_total int;
+  v_wilaya_fr text;
+  v_wilaya_ar text;
+  v_item jsonb;
+  v_variant record;
+  v_unit_price int;
+begin
+  if p_honeypot is not null and length(trim(p_honeypot)) > 0 then
+    raise exception 'honeypot' using errcode = 'P0001';
+  end if;
+
+  if p_payment_method is null or p_payment_method not in ('cod', 'chargily', 'whatsapp') then
+    raise exception 'invalid_payment_method' using errcode = 'P0001';
+  end if;
+
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 20 then
+    raise exception 'empty_order' using errcode = 'P0001';
+  end if;
+
+  if p_customer_id is not null and not exists (select 1 from auth.users where id = p_customer_id) then
+    raise exception 'invalid_customer' using errcode = 'P0001';
+  end if;
+
+  select name_fr, name_ar into v_wilaya_fr, v_wilaya_ar
+  from public.wilayas where code = p_wilaya_code and is_active = true;
+  if not found then raise exception 'unknown_wilaya' using errcode = 'P0002'; end if;
+
+  v_shipping := public.get_shipping_fee(p_wilaya_code, p_delivery_type);
+
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    if (v_item->>'quantity')::int <= 0 or (v_item->>'quantity')::int > 10 then
+      raise exception 'invalid_quantity' using errcode = 'P0001';
+    end if;
+    
+    select pv.id, pv.product_id, pv.stock, p.price, p.sale_price, p.is_active, p.name_fr, p.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar, pv.color_hex
+    into v_variant
+    from public.product_variants pv join public.products p on p.id = pv.product_id
+    where pv.id = (v_item->>'variant_id')::uuid for update;
+
+    if not found or not v_variant.is_active then raise exception 'invalid_variant' using errcode = 'P0001'; end if;
+    if v_variant.stock < (v_item->>'quantity')::int then raise exception 'insufficient_stock' using errcode = 'P0001'; end if;
+
+    v_unit_price := coalesce(v_variant.sale_price, v_variant.price);
+    v_subtotal := v_subtotal + v_unit_price * (v_item->>'quantity')::int;
+
+    update public.product_variants set stock = stock - (v_item->>'quantity')::int where id = v_variant.id;
+  end loop;
+
+  if v_subtotal <= 0 then raise exception 'empty_order' using errcode = 'P0001'; end if;
+  v_total := v_subtotal + v_shipping;
+  v_public_id := 'RS-' || to_char(now(), 'YYYYMMDD') || '-' || upper(substr(md5(gen_random_uuid()::text),1,8));
+
+  insert into public.orders (public_id, customer_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, note, subtotal, shipping, total, status, idempotency_key)
+  values (v_public_id, p_customer_id, trim(p_customer_name), trim(p_phone), p_wilaya_code, v_wilaya_fr, v_wilaya_ar, trim(p_commune), trim(p_address), p_delivery_type, nullif(trim(p_note),''), v_subtotal, v_shipping, v_total, 'new', p_idempotency_key)
+  returning id into v_order_id;
+
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    select p.price, p.sale_price, p.name_fr, p.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar
+    into v_variant from public.product_variants pv join public.products p on p.id=pv.product_id where pv.id=(v_item->>'variant_id')::uuid;
+    v_unit_price := coalesce(v_variant.sale_price, v_variant.price);
+    insert into public.order_items (order_id, product_id, variant_id, product_name_fr, product_name_ar, size, color_name_fr, color_name_ar, unit_price, quantity, line_total)
+    select v_order_id, pv.product_id, pv.id, v_variant.name_fr, v_variant.name_ar, pv.size, pv.color_name_fr, pv.color_name_ar, v_unit_price, (v_item->>'quantity')::int, v_unit_price*(v_item->>'quantity')::int
+    from public.product_variants pv where pv.id=(v_item->>'variant_id')::uuid;
+  end loop;
+
+  insert into public.payments (order_id, method, status, amount) values
+    (v_order_id, p_payment_method, 'pending'::public.payment_status, v_total);
+
+  insert into public.order_status_history (order_id, from_status, to_status, note) values (v_order_id, null, 'new', 'order.created');
+  insert into public.automation_events (order_id, event_type, payload) values (v_order_id, 'order.created', jsonb_build_object('public_id', v_public_id, 'total', v_total, 'method', p_payment_method));
+  insert into public.audit_log (actor, action, target_id, meta) values (p_customer_id, 'order.created', v_order_id::text, jsonb_build_object('public_id', v_public_id));
+
+  return jsonb_build_object('order_id', v_order_id, 'public_id', v_public_id, 'total', v_total, 'shipping', v_shipping, 'subtotal', v_subtotal, 'payment_method', p_payment_method, 'duplicate', false);
+end;
+$$;
+
+revoke all on function public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text,uuid) from public, anon, authenticated;
+grant execute on function public.create_order_atomic(text,text,int,text,text,public.delivery_type,text,jsonb,text,text,text,uuid) to service_role;
+
+
+
+================================================
 FILE: supabase/tests/database/01_anon.test.sql
 ================================================
 begin;
@@ -13500,7 +13226,7 @@ select has_column('public', 'orders', 'wilaya_name_fr', 'orders snapshot the wil
 select lives_ok($$ insert into public.orders (public_id, customer_name, phone, wilaya_code, wilaya_name_fr, wilaya_name_ar, commune, address, delivery_type, subtotal, shipping, total) values ('RS-TEST-P','P','0555123456',59,'Aflou','أفلو','c','a','home',100,700,800) $$, 'order can reference a provisional wilaya');
 select lives_ok($$ update public.wilayas set code = 70 where code = 59 $$, 'a provisional code can be corrected even with orders attached');
 select is((select wilaya_code from public.orders where public_id = 'RS-TEST-P'), 70, 'the order follows the corrected code (ON UPDATE CASCADE)');
-select lives_ok($$ insert into public.payments (order_id, method, status, amount) select id, 'manual_baridimob', 'awaiting_verification', 800 from public.orders where public_id = 'RS-TEST-P' $$, 'payments accept manual_baridimob / awaiting_verification');
+select lives_ok($$ insert into public.payments (order_id, method, status, amount) select id, 'chargily', 'pending', 800 from public.orders where public_id = 'RS-TEST-P' $$, 'payments accept chargily / pending');
 
 select * from finish();
 rollback;
@@ -13511,7 +13237,7 @@ rollback;
 FILE: supabase/tests/database/06_admin_ops.test.sql
 ================================================
 begin;
-select plan(72);
+select plan(60);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures (created as the test runner, BEFORE any role switch)
@@ -13589,8 +13315,8 @@ select throws_ok($$ select public.process_chargily_event('e', 'checkout.paid', n
 reset role;
 
 set local role authenticated;
-select throws_ok($$ select public.admin_review_payment(gen_random_uuid(), true, gen_random_uuid(), null, null) $$,
-  '42501', 'permission denied for function admin_review_payment', 'authenticated cannot review payments');
+select throws_ok($$ select public.attach_chargily_checkout(gen_random_uuid(), 'x') $$,
+  '42501', 'permission denied for function attach_chargily_checkout', 'authenticated cannot attach checkouts');
 select throws_ok($$ select public.admin_dashboard_metrics() $$,
   '42501', 'permission denied for function admin_dashboard_metrics', 'authenticated cannot read metrics');
 reset role;
@@ -13674,57 +13400,6 @@ select lives_ok(format($$ select public.admin_transition_order(%L, 'shipped', %L
 select is((public.admin_transition_order((select v::uuid from fx where k = 'cod3'), 'returned', pg_temp.admin()) ->> 'refund_required'),
   'false', 'returning an unpaid COD order needs no refund');
 select is(pg_temp.stock(), 10, 'returning restocked the variant');
-
--- ---------------------------------------------------------------------------
--- 6. BaridiMob review (11)
--- ---------------------------------------------------------------------------
-insert into fx values ('bm1', pg_temp.mk_order('t-bm-1', 'manual_baridimob', 1)::text);
-insert into fx values ('bm1pay', (select id::text from public.payments where order_id = (select v::uuid from fx where k = 'bm1')));
-select throws_ok(
-  format($$ select public.admin_transition_order(%L, 'confirmed', %L) $$, (select v from fx where k = 'bm1'), pg_temp.admin()),
-  'P0001', 'payment_not_verified', 'a BaridiMob order cannot be confirmed before the proof is approved');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'no_proof', 'reviewing without an uploaded proof is rejected');
-
-update public.payments set proof_path = gen_random_uuid()::text || '/other-order.png' where id = (select v::uuid from fx where k = 'bm1pay');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'invalid_proof_path', 'a proof stored in another order''s folder is rejected');
-
-update public.payments set proof_path = (select v from fx where k = 'bm1') || '/proof.png' where id = (select v::uuid from fx where k = 'bm1pay');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, false, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'reason_required', 'rejecting needs a reason');
-select is(
-  (public.admin_review_payment((select v::uuid from fx where k = 'bm1pay'), false, pg_temp.admin(), 'Montant illisible') ->> 'payment_status'),
-  'failed', 'rejecting marks the payment failed');
-select is((select reject_reason from public.payments where id = (select v::uuid from fx where k = 'bm1pay')),
-  'Montant illisible', 'the reject reason is stored');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'not_reviewable', 'a rejected payment is no longer reviewable');
-
--- the customer uploads a new proof: the application flips it back to awaiting_verification
-update public.payments set status = 'awaiting_verification', proof_path = (select v from fx where k = 'bm1') || '/proof2.png'
- where id = (select v::uuid from fx where k = 'bm1pay');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L, null, %L) $$,
-         (select v from fx where k = 'bm1pay'), pg_temp.admin(), (select v from fx where k = 'bm1') || '/proof.png'),
-  'P0001', 'proof_changed', 'approving a proof that was replaced after the admin opened it is refused');
-select is(
-  (public.admin_review_payment((select v::uuid from fx where k = 'bm1pay'), true, pg_temp.admin(), null,
-     (select v from fx where k = 'bm1') || '/proof2.png') ->> 'order_status'),
-  'confirmed', 'approving the proof the admin actually saw confirms the new order');
-select is((select status::text || '/' || (verified_by = pg_temp.admin())::text from public.payments where id = (select v::uuid from fx where k = 'bm1pay')),
-  'paid/true', 'approved payment is paid and attributed to the admin');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$, (select v from fx where k = 'bm1pay'), pg_temp.admin()),
-  'P0001', 'not_reviewable', 'an approved payment cannot be approved twice');
-select throws_ok(
-  format($$ select public.admin_review_payment(%L, true, %L) $$,
-         (select id::text from public.payments where order_id = (select v::uuid from fx where k = 'cod1')), pg_temp.admin()),
-  'P0001', 'not_reviewable', 'COD payments are not reviewable');
 
 -- ---------------------------------------------------------------------------
 -- 7. Chargily event processing (9)
@@ -13818,10 +13493,10 @@ select is((public.create_order_atomic('Amina Benali', '0555123456', 16, 'Alger C
 select is(pg_temp.stock(), 8, 'and does not reserve stock twice');
 
 -- (created in their own statements: a row written by a function inside a query is not visible to that same query)
-insert into fx values ('bm', (public.create_order_atomic('Sofiane H', '0661123456', 31, 'Oran', '3 Rue Y', 'desk', null, pg_temp.items(1), 'manual_baridimob', 'idem-07-bm', null) ->> 'order_id'));
+insert into fx values ('bm', (public.create_order_atomic('Sofiane H', '0661123456', 31, 'Oran', '3 Rue Y', 'desk', null, pg_temp.items(1), 'whatsapp', 'idem-07-bm', null) ->> 'order_id'));
 insert into fx values ('ch', (public.create_order_atomic('Lamia C', '0770123456', 25, 'Constantine', '5 Rue Z', 'home', null, pg_temp.items(1), 'chargily', 'idem-07-ch', null) ->> 'order_id'));
 select is((select status::text from public.payments where order_id = (select v::uuid from fx where k = 'bm')),
-  'awaiting_verification', 'BaridiMob payment starts awaiting_verification');
+  'pending', 'WhatsApp payment starts pending');
 select is((select status::text from public.payments where order_id = (select v::uuid from fx where k = 'ch')),
   'pending', 'Chargily payment starts pending');
 
@@ -13842,6 +13517,62 @@ select is(pg_temp.stock(), 6, 'stock is still reserved after confirmation (3 ord
 select lives_ok(format($$ select public.admin_transition_order(%L, 'cancelled', 'aaaaaaaa-7777-4777-8777-777777777777', 'confirmed') $$, (select v from fx where k = 'cod')),
   'admin cancels it');
 select is(pg_temp.stock(), 8, 'cancelling returns exactly the 2 reserved units');
+
+select * from finish();
+rollback;
+
+
+
+================================================
+FILE: supabase/tests/database/08_payment_pivot.test.sql
+================================================
+begin;
+select plan(24);
+insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at) values ('aaaaaaaa-8888-4888-8888-888888888888','00000000-0000-0000-0000-000000000000','authenticated','authenticated','admin08@test.local',now(),'{}','{}',now(),now());
+update public.profiles set role = 'admin' where id = 'aaaaaaaa-8888-4888-8888-888888888888';
+create temp table fx (k text primary key, v text);
+grant all on fx to public;
+insert into fx values ('variant', (select id::text from public.product_variants order by id limit 1));
+update public.product_variants set stock = 20 where id = (select v::uuid from fx where k = 'variant');
+create function pg_temp.items(p_qty int) returns jsonb language sql as $$ select jsonb_build_array(jsonb_build_object('variant_id', (select v from fx where k = 'variant'), 'quantity', p_qty)) $$;
+create function pg_temp.stock() returns int language sql as $$ select stock from public.product_variants where id = (select v::uuid from fx where k = 'variant') $$;
+
+insert into fx values ('wa', (public.create_order_atomic('Amina Test', '0555123456', 16, 'Alger', '12 Rue de Test, Alger', 'home', null, pg_temp.items(1), 'whatsapp', 'idem-08-wa', null) ->> 'order_id'));
+select is((select method || '/' || status::text from public.payments where order_id = (select v::uuid from fx where k = 'wa')), 'whatsapp/pending', 'a WhatsApp order starts with a pending whatsapp payment');
+select throws_ok($$ select public.create_order_atomic('A B', '0555123456', 16, 'c', 'a long address', 'home', null, pg_temp.items(1), 'manual_baridimob', 'idem-08-x', null) $$, 'P0001', 'invalid_payment_method', 'manual_baridimob is rejected by the RPC');
+select is((public.create_order_atomic('Amina Test', '0555123456', 16, 'Alger', '12 Rue de Test, Alger', 'home', null, pg_temp.items(1), 'whatsapp', 'idem-08-wa', null) ->> 'duplicate'), 'true', 'replaying the idempotency key returns the same order');
+select throws_ok($$ select public.create_order_atomic('Amina Test', '0666000000', 16, 'Alger', '12 Rue de Test, Alger', 'home', null, pg_temp.items(1), 'whatsapp', 'idem-08-wa', null) $$, 'P0001', 'idempotency_conflict', 'a replay from another phone is refused');
+select ok((public.create_order_atomic('Amina Test', '0555123456', 16, 'Alger', '12 Rue de Test, Alger', 'home', null, pg_temp.items(1), 'whatsapp', 'idem-08-wa', null) ->> 'total') is not null, 'the replay result carries the total');
+select throws_ok($$ insert into public.payments (order_id, method, status, amount) values ((select v::uuid from fx where k = 'wa'), 'manual_baridimob', 'pending', 1) $$, '23514', 'new row for relation "payments" violates check constraint "payments_method_check"', 'the constraint refuses manual_baridimob');
+
+insert into fx values ('ch', (public.create_order_atomic('Sofiane Test', '0661123456', 31, 'Oran', '3 Rue de Test, Oran', 'home', null, pg_temp.items(1), 'chargily', 'idem-08-ch', null) ->> 'order_id'));
+select is((public.attach_chargily_checkout((select v::uuid from fx where k = 'ch'), 'chk-08-1') ->> 'ok'), 'true', 'attach binds a checkout id');
+select throws_ok(format($$ select public.process_chargily_event('evt-08-bad', 'checkout.paid', %L, %s, '{}'::jsonb, 'chk-OTHER') $$, (select v from fx where k = 'ch'), (select amount from public.payments where order_id = (select v::uuid from fx where k = 'ch'))), 'P0001', 'checkout_mismatch', 'a paid event for a different checkout is refused');
+select is((public.process_chargily_event('evt-08-fail', 'checkout.failed', (select v::uuid from fx where k = 'ch'), null, '{}'::jsonb, 'chk-08-1') ->> 'processed'), 'true', 'a failed event is processed');
+select is((select status::text from public.payments where order_id = (select v::uuid from fx where k = 'ch')), 'failed', 'the payment is marked failed');
+select is((select status::text from public.orders where id = (select v::uuid from fx where k = 'ch')), 'new', 'the order stays new (retry possible)');
+select lives_ok(format($$ select public.attach_chargily_checkout(%L, 'chk-08-2') $$, (select v from fx where k = 'ch')), 'a retry attaches a new checkout');
+select is((select status::text || '/' || external_ref from public.payments where order_id = (select v::uuid from fx where k = 'ch')), 'pending/chk-08-2', 'the payment is pending again on the new checkout');
+select is((public.process_chargily_event('evt-08-paid', 'checkout.paid', (select v::uuid from fx where k = 'ch'), (select amount from public.payments where order_id = (select v::uuid from fx where k = 'ch')), '{}'::jsonb, 'chk-08-2') ->> 'processed'), 'true', 'the matching paid event is processed');
+select is((select status::text from public.orders where id = (select v::uuid from fx where k = 'ch')), 'confirmed', 'and confirms the order');
+
+insert into fx values ('s0', pg_temp.stock()::text);
+insert into fx values ('ch2', (public.create_order_atomic('Lamia Test', '0770123456', 25, 'Constantine', '5 Rue de Test', 'home', null, pg_temp.items(1), 'chargily', 'idem-08-ch2', null) ->> 'order_id'));
+update public.orders set created_at = now() - interval '3 hours' where id in ((select v::uuid from fx where k = 'ch2'), (select v::uuid from fx where k = 'wa'));
+select ok(public.expire_unpaid_online_orders(60) >= 1, 'the expiry job cancels stale unpaid online orders');
+select is((select status::text from public.orders where id = (select v::uuid from fx where k = 'ch2')), 'cancelled', 'the stale Chargily order is cancelled');
+select is(pg_temp.stock()::text, (select v from fx where k = 's0'), 'its stock was restored');
+select is((select status::text from public.orders where id = (select v::uuid from fx where k = 'wa')), 'new', 'a stale WhatsApp order is not auto-cancelled');
+select throws_ok(format($$ select public.attach_chargily_checkout(%L, 'chk-08-3') $$, (select v from fx where k = 'ch2')), 'P0001', 'order_closed', 'no checkout can be attached to a cancelled order');
+
+set local role anon;
+select throws_ok($$ select public.expire_unpaid_online_orders(60) $$, '42501', 'permission denied for function expire_unpaid_online_orders', 'anon cannot run the expiry job');
+reset role;
+
+select is((public.admin_transition_order((select v::uuid from fx where k = 'wa'), 'confirmed', 'aaaaaaaa-8888-4888-8888-888888888888', 'new') ->> 'to'), 'confirmed', 'admin confirms a WhatsApp order with no payment gate');
+select lives_ok(format($$ select public.admin_transition_order(%L, 'shipped', 'aaaaaaaa-8888-4888-8888-888888888888', 'confirmed') $$, (select v from fx where k = 'wa')), 'it ships');
+select lives_ok(format($$ select public.admin_transition_order(%L, 'delivered', 'aaaaaaaa-8888-4888-8888-888888888888', 'shipped') $$, (select v from fx where k = 'wa')), 'it is delivered');
+select is((select status::text from public.payments where order_id = (select v::uuid from fx where k = 'wa')), 'paid', 'delivery settles the WhatsApp payment');
 
 select * from finish();
 rollback;
@@ -13888,6 +13619,25 @@ for (const locale of ['fr', 'ar'] as const) {
         const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
         expect(blocking).toEqual([]);
       });
+    });
+  });
+}
+
+for (const locale of ['fr', 'ar'] as const) {
+  test.describe(`Accessibility — checkout with items — ${locale.toUpperCase()}`, () => {
+    for (const method of ['chargily', 'whatsapp', 'cod'] as const) {
+      test(`no serious/critical violations with ${method} selected`, async ({ page }) => {
+        await page.goto(`/${locale}/product/robe-florale-cream`); await page.locator('button:has-text("Ajouter au panier"), button:has-text("أضف إلى السلة")').first().click(); await page.goto(`/${locale}/checkout`); await expect(page.getByTestId('payment-chargily')).toBeVisible(); await page.getByTestId(`payment-${method}`).click();
+        const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+        const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+        if (blocking.length > 0) { console.log(JSON.stringify(blocking.map((v) => ({ id: v.id, help: v.help, nodes: v.nodes.length })), null, 2)); }
+        expect(blocking).toEqual([]);
+      });
+    }
+    test('the payment options are a labelled radio group reachable by keyboard', async ({ page }) => {
+      await page.goto(`/${locale}/product/robe-florale-cream`); await page.locator('button:has-text("Ajouter au panier"), button:has-text("أضف إلى السلة")').first().click(); await page.goto(`/${locale}/checkout`);
+      await expect(page.getByRole('group', { name: /Paiement|طريقة الدفع/ })).toBeVisible(); await expect(page.getByRole('radio')).toHaveCount(3);
+      await page.getByRole('radio').first().focus(); await page.keyboard.press('ArrowDown'); await expect(page.getByRole('radio').nth(1)).toBeChecked();
     });
   });
 }
@@ -13991,6 +13741,38 @@ test.describe('Auth — admin happy path', () => {
 
 
 ================================================
+FILE: tests/e2e/checkout-chargily.spec.ts
+================================================
+import { test, expect, type Page } from '@playwright/test';
+
+const HAS_CHARGILY_TEST_KEY = (process.env.CHARGILY_SECRET_KEY ?? '').startsWith('test_') && Boolean(process.env.NEXT_PUBLIC_SITE_URL);
+const BADGE = { fr: 'Transaction sécurisée, sans stockage de vos données bancaires.', ar: 'معاملة آمنة، دون تخزين بياناتك البنكية.' } as const;
+
+function randomPhone(): string { const prefix = ['05', '06', '07'][Math.floor(Math.random() * 3)]; return prefix + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'); }
+async function openCheckoutWithItem(page: Page, locale: 'fr' | 'ar') { await page.goto(`/${locale}/product/robe-florale-cream`); await page.locator('button:has-text("Ajouter au panier"), button:has-text("أضف إلى السلة")').first().click(); await page.goto(`/${locale}/checkout`); await expect(page.locator('form')).toBeVisible(); }
+async function fillCustomerForm(page: Page) { await page.locator('input[name="customerName"]').fill('Amine Test E2E'); await page.locator('input[name="phone"]').fill(randomPhone()); await page.locator('select[name="wilayaCode"]').selectOption('16'); await page.locator('input[name="commune"]').fill('Alger Centre'); await page.locator('textarea[name="address"]').fill('1 Rue de Test, Alger Centre'); }
+
+for (const locale of ['fr', 'ar'] as const) {
+  test.describe(`Checkout UI — ${locale.toUpperCase()}`, () => {
+    test('Chargily is selected by default and shows the security badge', async ({ page }) => { await openCheckoutWithItem(page, locale); await expect(page.getByTestId('payment-chargily').locator('input[type="radio"]')).toBeChecked(); await expect(page.getByTestId('payment-whatsapp').locator('input[type="radio"]')).not.toBeChecked(); await expect(page.getByTestId('payment-cod').locator('input[type="radio"]')).not.toBeChecked(); await expect(page.getByTestId('payment-chargily')).toContainText(BADGE[locale]); });
+    test('the wilaya is a single control (no duplicate text input)', async ({ page }) => { await openCheckoutWithItem(page, locale); await expect(page.locator('select[name="wilayaCode"]')).toHaveCount(1); await expect(page.locator('datalist')).toHaveCount(0); await expect(page.locator('input[list]')).toHaveCount(0); });
+    test('the COD information box renders only when COD is selected', async ({ page }) => { await openCheckoutWithItem(page, locale); await expect(page.getByTestId('cod-info')).toHaveCount(0); await page.getByTestId('payment-cod').click(); await expect(page.getByTestId('cod-info')).toBeVisible(); await page.getByTestId('payment-whatsapp').click(); await expect(page.getByTestId('cod-info')).toHaveCount(0); await page.getByTestId('payment-chargily').click(); await expect(page.getByTestId('cod-info')).toHaveCount(0); });
+    test('a failed server validation keeps what the customer typed', async ({ page }) => { await openCheckoutWithItem(page, locale); await page.locator('input[name="customerName"]').fill('Amine Test E2E'); await page.locator('input[name="phone"]').fill('0212345678'); await page.locator('form button[type="submit"]').click(); await expect(page.locator('[role="alert"]').first()).toBeVisible(); await expect(page.locator('input[name="customerName"]')).toHaveValue('Amine Test E2E'); });
+  });
+}
+
+test.describe('Chargily redirect flow (FR)', () => {
+  test('creates the order, then redirects to the Chargily hosted checkout', async ({ page }) => { test.skip(!HAS_CHARGILY_TEST_KEY, 'Needs CHARGILY_SECRET_KEY=test_sk_... and NEXT_PUBLIC_SITE_URL in .env.local.'); await page.route((url) => /(^|\.)chargily\.(net|dz|com)$/i.test(url.hostname), (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>chargily</body></html>' })); await openCheckoutWithItem(page, 'fr'); await fillCustomerForm(page); await page.locator('form button[type="submit"]').click(); await page.waitForURL((url) => /chargily/i.test(url.hostname), { timeout: 60_000 }); expect(new URL(page.url()).protocol).toBe('https:'); });
+  test('falls back to the confirmation page with a retry button when Chargily is unavailable', async ({ page }) => { test.skip(HAS_CHARGILY_TEST_KEY, 'Covered by the redirect test when a real test key is configured.'); await openCheckoutWithItem(page, 'fr'); await fillCustomerForm(page); await page.locator('form button[type="submit"]').click(); await expect(page).toHaveURL(/\/order-confirmation\?t=.*payment=failed/, { timeout: 60_000 }); await expect(page.getByTestId('chargily-status')).toBeVisible(); await expect(page.getByTestId('retry-chargily')).toBeVisible(); await expect(page.locator('strong')).toContainText(/^RS-/); });
+});
+
+test.describe('WhatsApp redirect flow (FR)', () => {
+  test('creates the order and redirects to wa.me with a server-built message', async ({ page }) => { await page.route((url) => url.hostname === 'wa.me', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>wa</body></html>' })); await openCheckoutWithItem(page, 'fr'); await fillCustomerForm(page); await page.getByTestId('payment-whatsapp').click(); await page.locator('form button[type="submit"]').click(); await page.waitForURL((url) => url.hostname === 'wa.me', { timeout: 60_000 }); const target = new URL(page.url()); expect(target.pathname).toMatch(/^\/\d{9,15}$/); const text = target.searchParams.get('text') ?? ''; expect(text).toMatch(/RS-\d{8}-[A-Z0-9]{8}/); expect(text).toMatch(/Total/); });
+});
+
+
+
+================================================
 FILE: tests/e2e/checkout-cod.spec.ts
 ================================================
 import { test, expect } from '@playwright/test';
@@ -14009,6 +13791,7 @@ for (const locale of ['fr', 'ar'] as const) {
       await page.locator('select[name="wilayaCode"]').selectOption('16');
       await page.locator('input[name="commune"]').fill('Alger Centre');
       await page.locator('textarea[name="address"]').fill('1 Rue de Test, Alger');
+      await page.getByTestId("payment-cod").click();
 
       await page.locator('form button[type="submit"]').click();
 
@@ -14060,6 +13843,7 @@ for (const locale of ['fr', 'ar'] as const) {
     await page.locator('select[name="wilayaCode"]').selectOption('31');
     await page.locator('input[name="commune"]').fill('Bir El Djir');
     await page.locator('textarea[name="address"]').fill('4 Rue de Test');
+      await page.getByTestId("payment-cod").click();
     await page.locator('form button[type="submit"]').click();
     await expect(page).toHaveURL(/\/order-confirmation\?t=/);
     const confirmationUrl = page.url();
@@ -14193,67 +13977,6 @@ test.describe('Product page — D18 sticky bar + WhatsApp float', () => {
 
 
 ================================================
-FILE: tests/e2e/helpers/seed-order.ts
-================================================
-import { createClient } from '@supabase/supabase-js';
-
-export async function seedAwaitingVerificationOrder(): Promise<{ publicId: string; orderId: string; phone: string }> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
-    throw new Error('seedAwaitingVerificationOrder: set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
-  }
-  const supabase = createClient(url, key);
-
-  const { data: variant, error: variantError } = await supabase
-    .from('product_variants')
-    .select('id, stock, products!inner(slug)')
-    .eq('products.slug', 'robe-florale-cream')
-    .gt('stock', 0)
-    .limit(1)
-    .maybeSingle();
-  if (variantError || !variant) {
-    throw new Error('seedAwaitingVerificationOrder: seed product "robe-florale-cream" not found — run `supabase db reset`.');
-  }
-
-  const phone = '05' + String(Math.floor(50000000 + Math.random() * 9999999)).padStart(8, '0').slice(0, 8);
-  const { data: order, error: orderError } = await supabase.rpc('create_order_atomic', {
-    p_customer_name: 'E2E Admin Review Fixture',
-    p_phone: phone,
-    p_wilaya_code: 16,
-    p_commune: 'Alger Centre',
-    p_address: '1 Rue de Test',
-    p_delivery_type: 'home',
-    p_note: null,
-    p_items: [{ variant_id: variant.id, quantity: 1 }],
-    p_payment_method: 'manual_baridimob',
-    p_idempotency_key: `e2e-${crypto.randomUUID()}`,
-    p_honeypot: null,
-    p_customer_id: null,
-  });
-  if (orderError || !order) throw new Error(`seedAwaitingVerificationOrder: create_order_atomic failed: ${orderError?.message}`);
-  const orderRow = order as { order_id: string; public_id: string };
-
-  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-  const pngBytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
-  const proofPath = `${orderRow.order_id}/${crypto.randomUUID()}-e2e-proof.png`;
-  const { error: uploadError } = await supabase.storage
-    .from('payment-proofs')
-    .upload(proofPath, pngBytes, { contentType: 'image/png' });
-  if (uploadError) throw new Error(`seedAwaitingVerificationOrder: proof upload failed: ${uploadError.message}`);
-
-  const { error: paymentError } = await supabase
-    .from('payments')
-    .update({ proof_path: proofPath, status: 'awaiting_verification' })
-    .eq('order_id', orderRow.order_id);
-  if (paymentError) throw new Error(`seedAwaitingVerificationOrder: payment update failed: ${paymentError.message}`);
-
-  return { publicId: orderRow.public_id, orderId: orderRow.order_id, phone };
-}
-
-
-
-================================================
 FILE: tests/unit/admin-actions.test.ts
 ================================================
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -14275,17 +13998,11 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('next/cache', () => ({ revalidatePath: (...args: unknown[]) => mockRevalidate(...args) }));
 
-import {
-  approvePaymentAction,
-  rejectPaymentAction,
-  transitionOrderAction,
-} from '@/lib/actions/admin-orders';
+import { transitionOrderAction } from "@/lib/actions/admin-orders";
 import { UnauthorizedError } from '@/lib/auth/require-user';
 
 const ADMIN_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
-const PAYMENT_ID = '22222222-2222-4222-8222-222222222222';
-const PROOF = `${ORDER_ID}/abc-123`;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -14304,8 +14021,6 @@ const validTransition = { orderId: ORDER_ID, expectedFrom: 'new', to: 'confirmed
 describe('authorization (every action)', () => {
   const calls: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
     ['transitionOrderAction', () => transitionOrderAction(validTransition)],
-    ['approvePaymentAction', () => approvePaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF })],
-    ['rejectPaymentAction', () => rejectPaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF, reason: 'Montant incorrect' })],
   ];
 
   for (const [name, call] of calls) {
@@ -14333,7 +14048,6 @@ describe('authorization (every action)', () => {
   it('authorization is checked before parsing: garbage input from an anonymous caller is just "unauthorized"', async () => {
     mockRequireAdmin.mockRejectedValue(new UnauthorizedError('unauthenticated'));
     await expect(transitionOrderAction({ nonsense: true })).resolves.toMatchObject({ errorCode: 'unauthorized' });
-    await expect(approvePaymentAction(null)).resolves.toMatchObject({ errorCode: 'unauthorized' });
   });
 });
 
@@ -14421,56 +14135,7 @@ describe('transitionOrderAction', () => {
   });
 });
 
-describe('payment review actions', () => {
-  it('approve: validates input, then sends the proof the admin saw', async () => {
-    await expect(approvePaymentAction({ paymentId: 'x', proofPath: PROOF })).resolves.toMatchObject({ errorCode: 'invalid_input' });
-    await expect(approvePaymentAction({ paymentId: PAYMENT_ID })).resolves.toMatchObject({ errorCode: 'invalid_input' });
-    expect(mockRpc).not.toHaveBeenCalled();
 
-    mockRpc.mockResolvedValue({ data: { payment_status: 'paid', order_status: 'confirmed' }, error: null });
-    const result = await approvePaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF, actor: 'evil-id' });
-    expect(result).toEqual({ ok: true, data: { paymentStatus: 'paid', orderStatus: 'confirmed' } });
-
-    const [fn, args] = mockRpc.mock.calls[0] as [string, Record<string, unknown>];
-    expect(fn).toBe('admin_review_payment');
-    expect(args).toEqual({
-      p_payment_id: PAYMENT_ID,
-      p_approve: true,
-      p_actor: ADMIN_ID,
-      p_reason: null,
-      p_expected_proof_path: PROOF,
-    });
-  });
-
-  it('approve: a proof replaced meanwhile surfaces as proof_changed', async () => {
-    mockRpc.mockResolvedValue({ data: null, error: { message: 'proof_changed' } });
-    await expect(approvePaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF })).resolves.toMatchObject({
-      ok: false,
-      errorCode: 'proof_changed',
-    });
-    expect(mockRevalidate).not.toHaveBeenCalled();
-  });
-
-  it('reject: a reason is mandatory (no database call without one)', async () => {
-    for (const reason of ['', '  ', 'ab']) {
-      await expect(rejectPaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF, reason })).resolves.toMatchObject({
-        ok: false,
-        errorCode: 'reason_required',
-      });
-    }
-    await expect(rejectPaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF })).resolves.toMatchObject({
-      errorCode: 'invalid_input',
-    });
-    expect(mockRpc).not.toHaveBeenCalled();
-  });
-
-  it('reject: sends approve=false with the trimmed reason', async () => {
-    mockRpc.mockResolvedValue({ data: { payment_status: 'failed', order_status: 'new' }, error: null });
-    const result = await rejectPaymentAction({ paymentId: PAYMENT_ID, proofPath: PROOF, reason: '  Montant illisible ' });
-    expect(result).toEqual({ ok: true, data: { paymentStatus: 'failed', orderStatus: 'new' } });
-    expect(mockRpc.mock.calls[0][1]).toMatchObject({ p_approve: false, p_reason: 'Montant illisible', p_actor: ADMIN_ID });
-  });
-});
 
 
 
@@ -14538,7 +14203,7 @@ describe('parseOrderFilters', () => {
     expect(
       parseOrderFilters({
         status: 'confirmed',
-        method: 'manual_baridimob',
+        method: 'whatsapp',
         payment: 'awaiting_verification',
         wilaya: '16',
         from: '2026-10-01',
@@ -14548,7 +14213,7 @@ describe('parseOrderFilters', () => {
       }),
     ).toEqual({
       status: 'confirmed',
-      paymentMethod: 'manual_baridimob',
+      paymentMethod: 'whatsapp',
       paymentStatus: 'awaiting_verification',
       wilaya: 16,
       from: '2026-10-01',
@@ -14701,19 +14366,29 @@ describe('ordersQueryString / hasActiveFilters', () => {
 });
 
 describe('shipping slip money rules', () => {
-  it('collects the full total only for unsettled cash on delivery', () => {
+  it('collects the full total for unsettled cash on delivery and WhatsApp orders', () => {
     expect(amountToCollect('cod', 'pending', 7900)).toBe(7900);
+    expect(amountToCollect('whatsapp', 'pending', 7900)).toBe(7900);
     expect(amountToCollect('cod', 'paid', 7900)).toBe(0);
-    expect(amountToCollect('manual_baridimob', 'paid', 7900)).toBe(0);
+    expect(amountToCollect('whatsapp', 'paid', 7900)).toBe(0);
     expect(amountToCollect('chargily', 'paid', 7900)).toBe(0);
     expect(amountToCollect(null, null, 7900)).toBe(7900);
   });
 
-  it('never asks the courier for cash on an unverified prepaid order; it warns instead', () => {
-    expect(amountToCollect('manual_baridimob', 'awaiting_verification', 7900)).toBe(0);
-    expect(slipPaymentWarning('manual_baridimob', 'awaiting_verification')).toBe(true);
+  it('never asks the courier for cash on an unpaid card order; it warns instead', () => {
+    expect(amountToCollect('chargily', 'pending', 7900)).toBe(0);
     expect(slipPaymentWarning('chargily', 'pending')).toBe(true);
-    expect(slipPaymentWarning('manual_baridimob', 'paid')).toBe(false);
+    expect(slipPaymentWarning('chargily', 'failed')).toBe(true);
+    expect(slipPaymentWarning('chargily', 'paid')).toBe(false);
+    expect(slipPaymentWarning('cod', 'pending')).toBe(false);
+    expect(slipPaymentWarning('whatsapp', 'pending')).toBe(false);
+  });
+
+  it('never asks the courier for cash on an unverified prepaid order; it warns instead', () => {
+    expect(amountToCollect('chargily', 'awaiting_verification', 7900)).toBe(0);
+    expect(slipPaymentWarning('chargily', 'awaiting_verification')).toBe(true);
+    expect(slipPaymentWarning('chargily', 'pending')).toBe(true);
+    expect(slipPaymentWarning('chargily', 'paid')).toBe(false);
     expect(slipPaymentWarning('cod', 'pending')).toBe(false);
   });
 });
@@ -14774,199 +14449,6 @@ describe('listAdminProducts (soft-delete regression)', () => {
     rows = [{ id: 'p1', images: [{ path: 'b', sort_order: 2 }, { path: 'a', sort_order: 1 }] }];
     const [product] = await listAdminProducts();
     expect(product.images.map((i) => i.path)).toEqual(['a', 'b']);
-  });
-});
-
-
-
-================================================
-FILE: tests/unit/baridimob.test.ts
-================================================
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-
-vi.mock('server-only', () => ({}));
-
-type Result = { data: unknown; error: { message: string } | null };
-
-const state = {
-  order: null as Record<string, unknown> | null,
-  payment: null as Record<string, unknown> | null,
-  files: [] as Array<{ name: string }>,
-  updateResult: { data: [{ id: 'pay-1' }], error: null } as Result,
-};
-const updateSpy = vi.fn();
-const statusFilterSpy = vi.fn();
-const insertSpy = vi.fn();
-const signedUploadSpy = vi.fn();
-
-function builder(table: string) {
-  const b: Record<string, unknown> = {};
-  const self = () => b;
-  b.select = (): unknown => (table === 'payments' && updateMode ? Promise.resolve(state.updateResult) : b);
-  b.eq = self;
-  b.order = self;
-  b.limit = self;
-  b.in = (column: string, values: unknown[]) => {
-    statusFilterSpy(column, values);
-    return b;
-  };
-  b.maybeSingle = () => Promise.resolve({ data: table === 'orders' ? state.order : state.payment, error: null });
-  b.update = (patch: unknown) => {
-    updateSpy(patch);
-    updateMode = true;
-    return b;
-  };
-  b.insert = (row: unknown) => {
-    insertSpy(row);
-    return Promise.resolve({ data: null, error: null });
-  };
-  return b;
-}
-let updateMode = false;
-
-vi.mock('@/lib/supabase/server', () => ({
-  createSupabaseServiceRoleClient: () => ({
-    from: (table: string) => {
-      updateMode = false;
-      return builder(table);
-    },
-    storage: {
-      from: () => ({
-        list: () => Promise.resolve({ data: state.files, error: null }),
-        createSignedUploadUrl: (path: string) => {
-          signedUploadSpy(path);
-          return Promise.resolve({ data: { signedUrl: 'https://signed.example/upload', token: 'tok' }, error: null });
-        },
-      }),
-    },
-  }),
-}));
-
-import { confirmProofUpload, createProofUploadUrl } from '@/lib/actions/baridimob';
-import { signConfirmationToken } from '@/lib/orders/confirmation-token';
-
-const SECRET = 'baridimob-test-secret-0123456789';
-const ORDER_ID = '11111111-1111-4111-8111-111111111111';
-const PUBLIC_ID = 'RS-20261021-ABCD1234';
-const PHONE = '0555123456';
-const FILE = 'abc-123.png';
-const PROOF = `${ORDER_ID}/${FILE}`;
-
-function token(publicId: string = PUBLIC_ID, phone: string = PHONE): string {
-  return signConfirmationToken(publicId, phone);
-}
-
-beforeEach(() => {
-  vi.stubEnv('AUTOMATION_WEBHOOK_SECRET', SECRET);
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  updateSpy.mockReset();
-  statusFilterSpy.mockReset();
-  insertSpy.mockReset();
-  signedUploadSpy.mockReset();
-  state.order = { id: ORDER_ID, status: 'new', phone: PHONE };
-  state.payment = { id: 'pay-1', method: 'manual_baridimob', status: 'awaiting_verification' };
-  state.files = [{ name: FILE }];
-  state.updateResult = { data: [{ id: 'pay-1' }], error: null };
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-});
-
-describe('createProofUploadUrl', () => {
-  it('issues an upload URL under the order folder for a valid token', async () => {
-    const res = await createProofUploadUrl(PUBLIC_ID, 'image/png', token());
-    expect(res).toMatchObject({ ok: true, url: 'https://signed.example/upload' });
-    expect(signedUploadSpy.mock.calls[0][0]).toMatch(new RegExp(`^${ORDER_ID}/`));
-  });
-
-  it('rejects disallowed content types', async () => {
-    const res = await createProofUploadUrl(PUBLIC_ID, 'text/html', token());
-    expect(res).toEqual({ ok: false, error: 'Type non autorisé' });
-    expect(signedUploadSpy).not.toHaveBeenCalled();
-  });
-
-  it('refuses without a valid token: garbage, forged, or issued for another order', async () => {
-    const attempts = ['', 'x'.repeat(40), token('RS-OTHER-ORDER1'), token(PUBLIC_ID, '0666000000')];
-    for (const t of attempts) {
-      const res = await createProofUploadUrl(PUBLIC_ID, 'image/png', t);
-      expect(res.ok, t).toBe(false);
-    }
-    expect(signedUploadSpy).not.toHaveBeenCalled();
-  });
-
-  it('does not reveal why a token was refused (same message for forged / wrong order / wrong phone)', async () => {
-    const wrongOrder = await createProofUploadUrl(PUBLIC_ID, 'image/png', token('RS-OTHER-ORDER1'));
-    state.order = { id: ORDER_ID, status: 'new', phone: '0770000000' };
-    const wrongPhone = await createProofUploadUrl(PUBLIC_ID, 'image/png', token());
-    expect(wrongOrder).toEqual({ ok: false, error: 'Commande introuvable' });
-    expect(wrongPhone).toEqual({ ok: false, error: 'Commande introuvable' });
-  });
-
-  it('refuses closed orders and non-BaridiMob or already-settled payments', async () => {
-    state.order = { id: ORDER_ID, status: 'shipped', phone: PHONE };
-    expect(await createProofUploadUrl(PUBLIC_ID, 'image/png', token())).toEqual({ ok: false, error: 'Commande clôturée' });
-
-    state.order = { id: ORDER_ID, status: 'new', phone: PHONE };
-    state.payment = { id: 'pay-1', method: 'cod', status: 'pending' };
-    expect(await createProofUploadUrl(PUBLIC_ID, 'image/png', token())).toEqual({ ok: false, error: 'Paiement non éligible' });
-
-    state.payment = { id: 'pay-1', method: 'manual_baridimob', status: 'paid' };
-    expect(await createProofUploadUrl(PUBLIC_ID, 'image/png', token())).toEqual({ ok: false, error: 'Paiement non éligible' });
-  });
-
-  it('fails closed (no crash, no upload URL) when the signing secret is not configured', async () => {
-    const t = token();
-    vi.stubEnv('AUTOMATION_WEBHOOK_SECRET', 'change-me');
-    expect(await createProofUploadUrl(PUBLIC_ID, 'image/png', t)).toEqual({ ok: false, error: 'Service indisponible' });
-    expect(signedUploadSpy).not.toHaveBeenCalled();
-  });
-});
-
-describe('confirmProofUpload', () => {
-  it('records the proof, resets any previous review and logs an event', async () => {
-    const res = await confirmProofUpload(PUBLIC_ID, PROOF, token());
-    expect(res).toEqual({ ok: true });
-    expect(updateSpy).toHaveBeenCalledWith({
-      proof_path: PROOF,
-      status: 'awaiting_verification',
-      reject_reason: null,
-      verified_by: null,
-      verified_at: null,
-    });
-    expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({ order_id: ORDER_ID, event_type: 'payment.proof_uploaded' }));
-  });
-
-  it('only updates payments that are still reviewable (closes the approve race)', async () => {
-    await confirmProofUpload(PUBLIC_ID, PROOF, token());
-    expect(statusFilterSpy).toHaveBeenCalledWith('status', ['awaiting_verification', 'failed']);
-  });
-
-  it('reports "not eligible" and logs nothing when the payment was approved meanwhile', async () => {
-    state.updateResult = { data: [], error: null };
-    expect(await confirmProofUpload(PUBLIC_ID, PROOF, token())).toEqual({ ok: false, error: 'Paiement non éligible' });
-    expect(insertSpy).not.toHaveBeenCalled();
-  });
-
-  it("rejects a proof outside this order's folder or with a path trick", async () => {
-    const other = '22222222-2222-4222-8222-222222222222';
-    for (const path of [`${other}/${FILE}`, `${ORDER_ID}/sub/${FILE}`, `${ORDER_ID}/`, ORDER_ID, `${ORDER_ID}/${'a'.repeat(400)}`]) {
-      expect(await confirmProofUpload(PUBLIC_ID, path, token()), path).toEqual({ ok: false, error: 'Fichier invalide' });
-    }
-    expect(updateSpy).not.toHaveBeenCalled();
-  });
-
-  it('requires the exact object to exist in storage (list() is only a prefix match)', async () => {
-    state.files = [{ name: `${FILE}.bak` }];
-    expect(await confirmProofUpload(PUBLIC_ID, PROOF, token())).toEqual({ ok: false, error: 'Fichier manquant' });
-    expect(updateSpy).not.toHaveBeenCalled();
-  });
-
-  it('requires a valid token', async () => {
-    expect((await confirmProofUpload(PUBLIC_ID, PROOF, 'x'.repeat(40))).ok).toBe(false);
-    expect((await confirmProofUpload(PUBLIC_ID, PROOF, '')).ok).toBe(false);
-    expect(updateSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -15103,6 +14585,11 @@ describe('chargily webhook', () => {
     }
   });
 });
+
+  it('accepts metadata as an array of objects and forwards the checkout id', async () => { mockRpc.mockResolvedValue({ data: { duplicate: false }, error: null }); const raw = JSON.stringify({ id: 'evt_a', type: 'checkout.paid', data: { id: 'chk_1', amount: 7900, metadata: [{ order_id: ORDER_ID }] } }); expect((await POST(request(raw))).status).toBe(200); expect(mockRpc.mock.calls[0][1]).toMatchObject({ p_order_id: ORDER_ID, p_checkout_id: 'chk_1' }); });
+  it('ignores (200, no database call) events of the other mode', async () => { const raw = JSON.stringify({ id: 'evt_b', type: 'checkout.paid', livemode: 'true', data: { id: 'c', amount: 7900, metadata: { order_id: ORDER_ID } } }); const res = await POST(request(raw)); expect(res.status).toBe(200); await expect(res.json()).resolves.toMatchObject({ ignored: 'mode_mismatch' }); expect(mockRpc).not.toHaveBeenCalled(); });
+  it('maps checkout_mismatch to 400 and accepts the `signature` header', async () => { mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'checkout_mismatch' } }); const raw = paidEvent(); const headers = new Headers({ signature: sign(raw) }); const res = await POST(new NextRequest('http://localhost/api/webhooks/chargily', { method: 'POST', body: raw, headers })); expect(res.status).toBe(400); });
+  it('rejects oversized bodies before verifying anything', async () => { const raw = JSON.stringify({ id: 'x', type: 't', pad: 'a'.repeat(70_000) }); expect((await POST(request(raw))).status).toBe(413); expect(mockRpc).not.toHaveBeenCalled(); });
 
 
 
@@ -15295,6 +14782,32 @@ describe("createOrderAction", () => {
 
 
 ================================================
+FILE: tests/unit/messages.test.ts
+================================================
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+function load(rel: string): Record<string, unknown> {
+  const buf = readFileSync(join(process.cwd(), rel));
+  expect(buf.includes(0), `${rel} contains NUL bytes`).toBe(false);
+  expect(buf[0] === 0xef && buf[1] === 0xbb, `${rel} has a BOM`).toBe(false);
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  return JSON.parse(text) as Record<string, unknown>;
+}
+function keys(obj: unknown, prefix = ''): string[] {
+  if (typeof obj !== 'object' || obj === null) return [prefix];
+  return Object.entries(obj).flatMap(([k, v]) => keys(v, prefix ? `${prefix}.${k}` : k));
+}
+
+describe('i18n message files', () => {
+  it('fr.json and ar.json are valid UTF-8 JSON without NUL bytes', () => { expect(() => load('messages/fr.json')).not.toThrow(); expect(() => load('messages/ar.json')).not.toThrow(); });
+  it('every French key exists in Arabic', () => { const ar = new Set(keys(load('messages/ar.json'))); const missing = keys(load('messages/fr.json')).filter((k) => !ar.has(k)); expect(missing).toEqual([]); });
+});
+
+
+
+================================================
 FILE: tests/unit/secrets-token.test.ts
 ================================================
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -15479,8 +14992,8 @@ describe('order status transition matrix', () => {
 });
 
 describe('prepaid orders cannot be confirmed before the payment is verified', () => {
-  it('blocks BaridiMob and Chargily until paid', () => {
-    for (const method of ['manual_baridimob', 'chargily'] as const) {
+  it('blocks Chargily until paid', () => {
+    for (const method of ['chargily'] as const) {
       for (const status of ['pending', 'awaiting_verification', 'failed', 'refunded'] as const) {
         expect(confirmationBlockedByPayment(method, status), `${method}/${status}`).toBe(true);
       }
@@ -15491,6 +15004,7 @@ describe('prepaid orders cannot be confirmed before the payment is verified', ()
   it('never blocks cash on delivery, nor an order without payment data', () => {
     for (const status of ['pending', 'awaiting_verification', 'paid', 'failed', 'refunded'] as const) {
       expect(confirmationBlockedByPayment('cod', status)).toBe(false);
+      expect(confirmationBlockedByPayment('whatsapp', status)).toBe(false);
     }
     expect(confirmationBlockedByPayment(null, null)).toBe(false);
   });
@@ -15686,6 +15200,8 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AUTOMATION_WEBHOOK_SECRET: ${{ secrets.AUTOMATION_WEBHOOK_SECRET }}
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
           E2E_AUTH: '1'
       - uses: actions/upload-artifact@v4
         if: failure()
