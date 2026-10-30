@@ -2,11 +2,11 @@
 import { getLocale } from 'next-intl/server';
 import { z } from 'zod';
 import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
-import { MissingSecretError } from '@/lib/auth/secrets';
+import { MissingSecretError, requireSecret } from '@/lib/auth/secrets';
 import { checkAndConsumeRateLimit } from '@/lib/auth/rate-limit';
 import { verifyConfirmationToken } from '@/lib/orders/confirmation-token';
-import { createChargilyClient } from '@/lib/payments/chargily-client';
 import { logger } from '@/lib/observability/logger';
+import https from 'https';
 
 export type ChargilyCheckoutResult = { ok: true; checkoutUrl: string } | { ok: false; error: 'invalid_request' | 'order_not_payable' | 'rate_limited' | 'unavailable' };
 
@@ -22,9 +22,38 @@ function siteUrl(): string {
   return raw.replace(/\/+$/, '');
 }
 
-function isHttps(url: unknown): url is string {
-  if (typeof url !== 'string') return false;
-  try { return new URL(url).protocol === 'https:'; } catch { return false; }
+function chargilyRequest(path: string, apiKey: string, body: any): Promise<{ status: number; data: any }> {
+  return new Promise((resolve, reject) => {
+    const postData = JSON.stringify(body);
+    const url = new URL(`${process.env.CHARGILY_API_BASE ?? 'https://pay.chargily.net/test/api/v2'}${path}`);
+    const options = {
+      hostname: url.hostname,
+      path: url.pathname,
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(postData),
+      },
+      family: 4,
+      timeout: 30000,
+    };
+    const req = https.request(options, (res) => {
+      let data = '';
+      res.on('data', (chunk) => (data += chunk));
+      res.on('end', () => {
+        try {
+          resolve({ status: res.statusCode || 0, data: JSON.parse(data) });
+        } catch {
+          resolve({ status: res.statusCode || 0, data: { message: 'Invalid JSON from Chargily' } });
+        }
+      });
+    });
+    req.on('error', (err) => reject(err));
+    req.on('timeout', () => req.destroy(new Error('Chargily request timeout')));
+    req.write(postData);
+    req.end();
+  });
 }
 
 export async function createChargilyCheckoutAction(token: string): Promise<ChargilyCheckoutResult> {
@@ -50,49 +79,38 @@ export async function createChargilyCheckoutAction(token: string): Promise<Charg
   if (!payment || payment.method !== 'chargily' || (payment.status !== 'pending' && payment.status !== 'failed') || payment.amount !== order.total) return { ok: false, error: 'order_not_payable' };
 
   try {
-    const client = createChargilyClient();
-    if (payment.external_ref) {
-      const existing = await client.getCheckout(payment.external_ref);
-      const status = String(existing.status);
-      if (status === 'pending' && isHttps(existing.checkout_url)) return { ok: true, checkoutUrl: existing.checkout_url };
-      if (!DEAD_CHECKOUT_STATUSES.includes(status)) return { ok: false, error: 'order_not_payable' };
-    }
-
-    const locale = await getLocale();
+    const secretKey = requireSecret('CHARGILY_SECRET_KEY');
     const base = siteUrl();
-    
-    // Clean redirect URLs without query params (Chargily may reject long URLs)
-    // We will reconstruct the token from the metadata on the confirmation page.
-    const successUrl = `${base}/${locale}/order-confirmation?payment=success`;
-    const failureUrl = `${base}/${locale}/order-confirmation?payment=failed`;
+    const locale = await getLocale();
 
-    const checkoutPayload = {
+    const payload = {
       amount: payment.amount,
-      currency: 'dzd' as const,
-      payment_method: 'edahabia' as const,
-      success_url: successUrl,
-      failure_url: failureUrl,
-      webhook_endpoint: 'https://webhook.site/b7d137e8-4a9a-411c-ee05-bef2fd2a66d2',
+      currency: 'dzd',
+      success_url: `${base}/${locale}/order-confirmation?status=success&order=${order.public_id}`,
+      failure_url: `${base}/${locale}/order-confirmation?status=failed&order=${order.public_id}`,
       description: `Commande ${order.public_id}`,
-      locale: locale === 'ar' ? 'ar' as const : 'fr' as const,
-      pass_fees_to_customer: false,
-      metadata: [{ order_id: order.id, public_id: order.public_id, phone: order.phone }],
+      metadata: { order_id: order.id },
     };
 
-    // Log the exact payload before sending
-    console.log('[chargily] createCheckout payload:', JSON.stringify(checkoutPayload));
+    console.log('[chargily] createCheckout payload:', JSON.stringify(payload));
 
-    const checkout = await client.createCheckout(checkoutPayload);
+    const chargilyResponse = await chargilyRequest('/checkouts', secretKey, payload);
 
-    if (!isHttps(checkout.checkout_url)) return { ok: false, error: 'unavailable' };
+    if (chargilyResponse.status < 200 || chargilyResponse.status >= 300) {
+      console.error('[chargily] API error:', chargilyResponse.data);
+      return { ok: false, error: 'unavailable' };
+    }
 
-    const { error: attachError } = await supabase.rpc('attach_chargily_checkout', { p_order_id: order.id, p_checkout_id: checkout.id });
+    if (!chargilyResponse.data.checkout_url || !chargilyResponse.data.id) {
+      return { ok: false, error: 'unavailable' };
+    }
+
+    const { error: attachError } = await supabase.rpc('attach_chargily_checkout', { p_order_id: order.id, p_checkout_id: chargilyResponse.data.id });
     if (attachError) { logger.error(attachError.message, { area: 'chargily.attach' }); return { ok: false, error: 'unavailable' }; }
-    return { ok: true, checkoutUrl: checkout.checkout_url };
+    
+    return { ok: true, checkoutUrl: chargilyResponse.data.checkout_url };
   } catch (err: any) {
-    // Print the exact error from Chargily
-    console.error('[chargily] API Error Details:', JSON.stringify(err.response?.data || err.message || err, null, 2));
-    logger.error(err, { area: 'chargily.checkout' });
+    console.error('[chargily] request failed:', err.message || err);
     return { ok: false, error: 'unavailable' };
   }
 }
