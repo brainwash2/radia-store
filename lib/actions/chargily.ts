@@ -72,7 +72,7 @@ export async function createChargilyCheckoutAction(token: string): Promise<Charg
       payment_method: 'edahabia' as const,
       success_url: successUrl,
       failure_url: failureUrl,
-      webhook_endpoint: 'https://radia-store.vercel.app/api/webhooks/chargily',
+      webhook_endpoint: 'https://webhook.site/b7d137e8-4a9a-411c-ee05-bef2fd2a66d2',
       description: `Commande ${order.public_id}`,
       locale: locale === 'ar' ? 'ar' as const : 'fr' as const,
       pass_fees_to_customer: false,
