@@ -60,13 +60,29 @@ export async function createChargilyCheckoutAction(token: string): Promise<Charg
 
     const locale = await getLocale();
     const base = siteUrl();
-    const returnUrl = `${base}/${locale}/order-confirmation?t=${encodeURIComponent(parsedToken.data)}`;
+    
+    // Clean redirect URLs without query params (Chargily may reject long URLs)
+    // We will reconstruct the token from the metadata on the confirmation page.
+    const successUrl = `${base}/${locale}/order-confirmation?payment=success`;
+    const failureUrl = `${base}/${locale}/order-confirmation?payment=failed`;
 
-    const checkout = await client.createCheckout({
-      amount: payment.amount, currency: 'dzd', success_url: returnUrl, failure_url: `${returnUrl}&payment=failed`,
+    const checkoutPayload = {
+      amount: payment.amount,
+      currency: 'dzd' as const,
+      payment_method: 'edahabia' as const,
+      success_url: successUrl,
+      failure_url: failureUrl,
       webhook_endpoint: 'https://radia-store.vercel.app/api/webhooks/chargily',
-      description: `Commande ${order.public_id}`, locale: locale === 'ar' ? 'ar' : 'fr', pass_fees_to_customer: false, metadata: { order_id: order.id }
-    });
+      description: `Commande ${order.public_id}`,
+      locale: locale === 'ar' ? 'ar' as const : 'fr' as const,
+      pass_fees_to_customer: false,
+      metadata: [{ order_id: order.id, public_id: order.public_id, phone: order.phone }],
+    };
+
+    // Log the exact payload before sending
+    console.log('[chargily] createCheckout payload:', JSON.stringify(checkoutPayload));
+
+    const checkout = await client.createCheckout(checkoutPayload);
 
     if (!isHttps(checkout.checkout_url)) return { ok: false, error: 'unavailable' };
 
@@ -74,7 +90,8 @@ export async function createChargilyCheckoutAction(token: string): Promise<Charg
     if (attachError) { logger.error(attachError.message, { area: 'chargily.attach' }); return { ok: false, error: 'unavailable' }; }
     return { ok: true, checkoutUrl: checkout.checkout_url };
   } catch (err: any) {
-    console.error('[chargily] API Error Payload:', JSON.stringify(err.response?.data || err.message || err, null, 2));
+    // Print the exact error from Chargily
+    console.error('[chargily] API Error Details:', JSON.stringify(err.response?.data || err.message || err, null, 2));
     logger.error(err, { area: 'chargily.checkout' });
     return { ok: false, error: 'unavailable' };
   }
