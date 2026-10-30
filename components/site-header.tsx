@@ -111,12 +111,18 @@ export function SiteHeader() {
           </Button>
           <LanguageSwitcher />
           {mounted && user ? (
-            <form action={logoutAction} className="hidden md:block">
+            <div className="flex items-center gap-2">
+              <Button asChild variant="ghost" size="sm">
+                <Link href="/account">Mon compte</Link>
+              </Button>
+              <form action={logoutAction}>
+              
               <Button type="submit" variant="ghost" size="sm" aria-label={tAuth('signOut')}>
                 <LogOut className="h-4 w-4 me-1" />
                 <span className="hidden lg:inline">{tAuth('signOut')}</span>
               </Button>
             </form>
+            </div>
           ) : mounted ? (
             <div className="hidden items-center gap-2 md:flex">
               <Link href="/login" className="text-sm font-medium text-foreground hover:text-primary">
