@@ -68,16 +68,12 @@ export type ConfirmedOrder = { publicId: string; name: string; phone: string; wi
 export type VerifyConfirmationResult = { ok: true; publicId: string; order: ConfirmedOrder } | { ok: false };
 type ConfirmationRow = { public_id: string; customer_name: string; phone: string; wilaya_name_fr: string; commune: string; address: string; subtotal: number; shipping: number; total: number; order_items: Array<{ product_name_fr: string; size: string; color_name_fr: string; quantity: number }> | null; payments: Array<{ method: string; status: string; created_at: string }> | null; };
 
-export async function verifyConfirmationToken(token: string): Promise<VerifyConfirmationResult> {
-  if (typeof token !== "string" || token.length < 20 || token.length > 1000) return { ok: false };
-  let claims: VerifiedConfirmation | null;
-  try { claims = verifyToken(token); } catch (err) { if (err instanceof MissingSecretError) { console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing: cannot verify confirmation token"); return { ok: false }; } throw err; }
-  if (!claims) return { ok: false };
+async function fetchOrder(publicId: string, phone?: string): Promise<VerifyConfirmationResult> {
   const supabase = createSupabaseServiceRoleClient();
-  const { data, error } = await supabase.from("orders").select("public_id, customer_name, phone, wilaya_name_fr, commune, address, subtotal, shipping, total, order_items(product_name_fr, size, color_name_fr, quantity), payments(method, status, created_at)").eq("public_id", claims.publicId).maybeSingle();
+  const { data, error } = await supabase.from("orders").select("public_id, customer_name, phone, wilaya_name_fr, commune, address, subtotal, shipping, total, order_items(product_name_fr, size, color_name_fr, quantity), payments(method, status, created_at)").eq("public_id", publicId).maybeSingle();
   if (error) { console.error("[checkout] confirmation lookup failed:", error.message); return { ok: false }; }
   const row = data as unknown as ConfirmationRow | null;
-  if (!row || row.phone !== claims.phone) return { ok: false };
+  if (!row || (phone && row.phone !== phone)) return { ok: false };
 
   const payment = [...(row.payments ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   const waNumber = await getStoreWhatsAppNumber();
@@ -87,4 +83,17 @@ export async function verifyConfirmationToken(token: string): Promise<VerifyConf
       publicId: row.public_id, name: row.customer_name, phone: row.phone, wilaya: row.wilaya_name_fr, commune: row.commune, address: row.address, items: (row.order_items ?? []).map((i) => ({ name: i.product_name_fr, size: i.size, color: i.color_name_fr, quantity: i.quantity })), subtotal: row.subtotal, shipping: row.shipping, total: row.total, paymentMethod: isPaymentMethod(payment?.method) ? payment.method : null, paymentStatus: isPaymentStatus(payment?.status) ? payment.status : null, whatsappUrl: waNumber ? await buildWhatsAppOrderUrl(row.public_id, waNumber) : null,
     },
   };
+}
+
+export async function verifyConfirmationToken(token: string): Promise<VerifyConfirmationResult> {
+  if (typeof token !== "string" || token.length < 20 || token.length > 1000) return { ok: false };
+  let claims: VerifiedConfirmation | null;
+  try { claims = verifyToken(token); } catch (err) { if (err instanceof MissingSecretError) { console.error("[checkout] AUTOMATION_WEBHOOK_SECRET is missing: cannot verify confirmation token"); return { ok: false }; } throw err; }
+  if (!claims) return { ok: false };
+  return fetchOrder(claims.publicId, claims.phone);
+}
+
+export async function getOrderByPublicId(publicId: string): Promise<VerifyConfirmationResult> {
+  if (typeof publicId !== "string" || !publicId.startsWith("RS-")) return { ok: false };
+  return fetchOrder(publicId);
 }

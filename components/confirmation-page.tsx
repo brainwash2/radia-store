@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Check, Copy, CreditCard, MessageCircle, PackageCheck } from 'lucide-react';
 import { formatPrice } from '@/lib/format';
-import { verifyConfirmationToken, type ConfirmedOrder } from '@/lib/actions/checkout';
+import { verifyConfirmationToken, getOrderByPublicId, type ConfirmedOrder } from '@/lib/actions/checkout';
 import { createChargilyCheckoutAction } from '@/lib/actions/chargily';
 import { Button } from '@/components/ui/button';
 
@@ -23,18 +23,19 @@ function ConfirmationPageInner() {
   const copy = COPY[useLocale() === 'ar' ? 'ar' : 'fr'];
   const params = useSearchParams();
   const token = params.get('t');
-  const failedParam = params.get('payment') === 'failed';
+  const orderId = params.get('order');
+  const failedParam = params.get('payment') === 'failed' || params.get('status') === 'failed';
   const [state, setState] = useState<ConfirmationState>({ status: 'loading' });
   const [copied, setCopied] = useState(false);
   const [payError, setPayError] = useState(false);
   const [paying, startPay] = useTransition();
 
   useEffect(() => {
-    if (!token) { setState({ status: 'invalid' }); return; }
+    if (!token && !orderId) { setState({ status: 'invalid' }); return; }
     let cancelled = false; let tries = 0; let timer: ReturnType<typeof setTimeout> | undefined;
     const run = async () => {
       try {
-        const result = await verifyConfirmationToken(token);
+        const result = token ? await verifyConfirmationToken(token) : await getOrderByPublicId(orderId!);
         if (cancelled) return;
         if (!result.ok) { setState({ status: 'invalid' }); return; }
         setState({ status: 'ready', order: result.order });
@@ -44,7 +45,7 @@ function ConfirmationPageInner() {
     };
     void run();
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
-  }, [token, failedParam]);
+  }, [token, orderId, failedParam]);
 
   if (state.status === 'loading') return <ConfirmationSkeleton />;
   if (state.status === 'invalid') {

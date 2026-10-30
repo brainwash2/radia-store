@@ -14,7 +14,6 @@ type PaymentRow = { id: string; method: string; status: string; amount: number; 
 type OrderRow = { id: string; public_id: string; phone: string; status: string; total: number; payments: PaymentRow[] | null };
 
 const tokenSchema = z.string().min(20).max(1000);
-const DEAD_CHECKOUT_STATUSES: readonly string[] = ['failed', 'canceled', 'expired'];
 
 function siteUrl(): string {
   const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -22,7 +21,7 @@ function siteUrl(): string {
   return raw.replace(/\/+$/, '');
 }
 
-function chargilyRequest(path: string, apiKey: string, body: any): Promise<{ status: number; data: any }> {
+function chargilyRequest(path: string, apiKey: string, body: Record<string, unknown>): Promise<{ status: number; data: Record<string, unknown> }> {
   return new Promise((resolve, reject) => {
     const postData = JSON.stringify(body);
     const url = new URL(`${process.env.CHARGILY_API_BASE ?? 'https://pay.chargily.net/test/api/v2'}${path}`);
@@ -101,16 +100,20 @@ export async function createChargilyCheckoutAction(token: string): Promise<Charg
       return { ok: false, error: 'unavailable' };
     }
 
-    if (!chargilyResponse.data.checkout_url || !chargilyResponse.data.id) {
+    // Type-safe extraction of the response
+    const responseData = chargilyResponse.data as { checkout_url?: string; id?: string };
+    
+    if (!responseData.checkout_url || !responseData.id) {
       return { ok: false, error: 'unavailable' };
     }
 
-    const { error: attachError } = await supabase.rpc('attach_chargily_checkout', { p_order_id: order.id, p_checkout_id: chargilyResponse.data.id });
+    const { error: attachError } = await supabase.rpc('attach_chargily_checkout', { p_order_id: order.id, p_checkout_id: responseData.id });
     if (attachError) { logger.error(attachError.message, { area: 'chargily.attach' }); return { ok: false, error: 'unavailable' }; }
     
-    return { ok: true, checkoutUrl: chargilyResponse.data.checkout_url };
-  } catch (err: any) {
-    console.error('[chargily] request failed:', err.message || err);
+    return { ok: true, checkoutUrl: responseData.checkout_url };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[chargily] request failed:', message);
     return { ok: false, error: 'unavailable' };
   }
 }
