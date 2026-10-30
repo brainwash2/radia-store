@@ -97,3 +97,4 @@ function ConfirmationPageInner() {
 }
 
 function ConfirmationSkeleton() { return <div className="mx-auto max-w-3xl px-4 py-14 md:px-8 md:py-20"><div className="flex flex-col items-center space-y-4"><div className="h-20 w-20 rounded-full skeleton-shimmer" /><div className="h-8 w-48 skeleton-shimmer rounded" /><div className="h-4 w-64 skeleton-shimmer rounded" /><div className="h-12 w-56 skeleton-shimmer rounded" /></div><div className="mt-10 grid gap-5 md:grid-cols-2"><div className="h-48 skeleton-shimmer rounded-md" /><div className="h-48 skeleton-shimmer rounded-md" /></div><div className="mt-8 h-40 skeleton-shimmer rounded-md" /></div>; }
+// force rebuild
