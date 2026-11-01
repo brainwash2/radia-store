@@ -16,14 +16,23 @@ import { formatPrice } from '@/lib/format';
 
 type Props = { params: Promise<{ locale: string; publicId: string }> };
 
-/** French label with its Arabic twin right-to-left next to it. */
+/**
+ * French label with its Arabic twin next to it.
+ *
+ * RTL FIX: a bare `<span dir="rtl">` sets direction but does not ISOLATE the
+ * run — neighbouring neutral characters (spaces, "·", digits, parentheses)
+ * can still get swept into the Arabic run by the Unicode bidi algorithm,
+ * which is what was actually producing the "mixed" text. `<bdi>` isolates
+ * it; `dir="rtl"` on top guarantees the direction even for content that
+ * happens to start with a neutral character.
+ */
 function Bi({ label, className }: { label: BilingualLabel; className?: string }) {
   return (
     <span className={className}>
       <span>{label.fr}</span>{' '}
-      <span lang="ar" dir="rtl" className="font-cairo text-[0.9em] opacity-80">
+      <bdi lang="ar" dir="rtl" className="font-cairo text-[0.9em] opacity-80">
         {label.ar}
-      </span>
+      </bdi>
     </span>
   );
 }
@@ -52,7 +61,12 @@ export default async function AdminOrderPrintPage({ params }: Props) {
   const delivery = DELIVERY_TYPE_LABELS[order.deliveryType];
 
   return (
-    <div className="mx-auto max-w-[148mm]">
+    // RTL FIX (layout half): the slip is a fixed physical document — column
+    // order, left/right margins — independent of the admin UI's locale. This
+    // page's `pe-*`/`ms-*` logical classes resolve off THIS dir, not the
+    // <html> root's, so an admin opening it from /ar/admin/... still gets the
+    // correct physical layout instead of a mirrored, broken bordereau.
+    <div className="mx-auto max-w-[148mm]" dir="ltr">
       {/* A5 portrait: half a sheet, fits in a parcel. */}
       <style>{'@page { size: A5 portrait; margin: 8mm; }'}</style>
 
@@ -88,9 +102,9 @@ export default async function AdminOrderPrintPage({ params }: Props) {
           <Field label={SLIP_LABELS.phone}>{formatPhone(order.phone)}</Field>
           <Field label={SLIP_LABELS.wilaya}>
             {order.wilayaCode} · {order.wilayaNameFr}{' '}
-            <span lang="ar" dir="rtl" className="font-cairo">
+            <bdi lang="ar" dir="rtl" className="font-cairo">
               {order.wilayaNameAr}
-            </span>
+            </bdi>
           </Field>
           <Field label={SLIP_LABELS.commune}>{order.commune}</Field>
           <div className="col-span-2">
@@ -128,16 +142,16 @@ export default async function AdminOrderPrintPage({ params }: Props) {
                 <tr key={item.id} className="border-b border-neutral-200 align-top">
                   <td className="py-1.5 pe-2">
                     <p className="font-medium">{item.productNameFr}</p>
-                    <p lang="ar" dir="rtl" className="font-cairo text-[0.9em] text-neutral-600">
+                    <bdi lang="ar" dir="rtl" className="block font-cairo text-[0.9em] text-neutral-600">
                       {item.productNameAr}
-                    </p>
+                    </bdi>
                   </td>
                   <td className="py-1.5 pe-2">{item.size}</td>
                   <td className="py-1.5 pe-2">
                     {item.colorNameFr}{' '}
-                    <span lang="ar" dir="rtl" className="font-cairo text-neutral-600">
+                    <bdi lang="ar" dir="rtl" className="font-cairo text-neutral-600">
                       {item.colorNameAr}
-                    </span>
+                    </bdi>
                   </td>
                   <td className="py-1.5 pe-2 text-right tabular-nums">{item.quantity}</td>
                   <td className="py-1.5 text-right tabular-nums">{formatPrice(item.lineTotal)}</td>
