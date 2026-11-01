@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { AuthProvider, type AuthUser } from '@/components/auth/auth-provider';
+import { QueryProvider } from '@/components/query-provider';
 
 export function StoreProvider({
   user,
@@ -10,5 +11,9 @@ export function StoreProvider({
   user: AuthUser | null;
   children: React.ReactNode;
 }) {
-  return <AuthProvider user={user}>{children}</AuthProvider>;
+  return (
+    <QueryProvider>
+      <AuthProvider user={user}>{children}</AuthProvider>
+    </QueryProvider>
+  );
 }

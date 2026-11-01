@@ -1,8 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { SlidersHorizontal } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { Loader2, SlidersHorizontal } from 'lucide-react';
 import { usePathname, useRouter } from '@/i18n/routing';
 import { ALL_COLORS, ALL_SIZES, type Product } from '@/lib/types';
 import { ProductCard } from '@/components/product-card';
@@ -15,6 +18,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import type { CategoryOption, ProductFilters } from '@/lib/products/queries';
+import { parseProductFilters, productFiltersToSearchParams } from '@/lib/products/filters';
 
 type Props = {
   products: Product[];
@@ -23,33 +27,60 @@ type Props = {
   locale: 'fr' | 'ar';
 };
 
-export function ShopClient({ products, categories, filters, locale }: Props) {
+async function fetchProducts(filters: ProductFilters): Promise<Product[]> {
+  const qs = productFiltersToSearchParams(filters).toString();
+  const res = await fetch(`/api/products${qs ? `?${qs}` : ''}`);
+  if (!res.ok) throw new Error('products_fetch_failed');
+  const body = (await res.json()) as { products: Product[] };
+  return body.products;
+}
+
+export function ShopClient({ products: initialProducts, categories, filters: initialFilters, locale }: Props) {
   const t = useTranslations('Shop');
-  
+
   const router = useRouter();
   const pathname = usePathname();
+  const urlParams = useSearchParams();
+  const filters = useMemo(
+    () =>
+      parseProductFilters({
+        category: urlParams.get('category') ?? undefined,
+        size: urlParams.get('size') ?? undefined,
+        color: urlParams.get('color') ?? undefined,
+        min: urlParams.get('min') ?? undefined,
+        max: urlParams.get('max') ?? undefined,
+        sort: urlParams.get('sort') ?? undefined,
+        q: urlParams.get('q') ?? undefined,
+      }),
+    [urlParams],
+  );
+
+  const isInitialFilters = JSON.stringify(filters) === JSON.stringify(initialFilters);
+
+  const { data: products = initialProducts, isFetching, isError } = useQuery({
+    queryKey: ['products', filters],
+    queryFn: () => fetchProducts(filters),
+    initialData: isInitialFilters ? initialProducts : undefined,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+
+  useEffect(() => {
+    if (isError) toast.error('Impossible de charger les produits.');
+  }, [isError]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [minPrice, setMinPrice] = useState(filters.minPrice?.toString() ?? '');
   const [maxPrice, setMaxPrice] = useState(filters.maxPrice?.toString() ?? '');
 
-  // D15: keep local price inputs in sync when the URL changes (e.g. back button).
   useEffect(() => {
     setMinPrice(filters.minPrice?.toString() ?? '');
     setMaxPrice(filters.maxPrice?.toString() ?? '');
   }, [filters.minPrice, filters.maxPrice]);
 
   const pushFilters = (next: ProductFilters) => {
-    const params = new URLSearchParams();
-    if (next.category) params.set('category', next.category);
-    if (next.size) params.set('size', next.size);
-    if (next.color) params.set('color', next.color);
-    if (next.minPrice !== undefined) params.set('min', String(next.minPrice));
-    if (next.maxPrice !== undefined) params.set('max', String(next.maxPrice));
-    if (next.sort) params.set('sort', next.sort);
-    if (next.q) params.set('q', next.q);
-    const qs = params.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname);
+    const qs = productFiltersToSearchParams(next).toString();
+    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
 
   const updateFilter = <K extends keyof ProductFilters>(key: K, value: ProductFilters[K]) => {
@@ -192,7 +223,6 @@ export function ShopClient({ products, categories, filters, locale }: Props) {
               {t('filters')}
             </Button>
           </SheetTrigger>
-          {/* D31: Sheet provides focus trap + scroll lock out of the box. */}
           <SheetContent side="left" className="w-[300px] overflow-y-auto">
             <SheetHeader>
               <SheetTitle className="font-serif text-2xl">{t('filters')}</SheetTitle>
@@ -201,8 +231,9 @@ export function ShopClient({ products, categories, filters, locale }: Props) {
           </SheetContent>
         </Sheet>
 
-        <span className="text-sm text-muted-foreground">
+        <span className="flex items-center gap-2 text-sm text-muted-foreground">
           {t('resultsCount', { count: products.length })}
+          {isFetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
         </span>
 
         <select
@@ -214,7 +245,6 @@ export function ShopClient({ products, categories, filters, locale }: Props) {
         >
           <option value="">{t('sortBy')}</option>
           <option value="new">{t('sortNewest')}</option>
-          {/* D15: 'best' sort added — home passes /shop?sort=best. */}
           <option value="best">{t('sortBest')}</option>
           <option value="asc">{t('sortPriceAsc')}</option>
           <option value="desc">{t('sortPriceDesc')}</option>
@@ -223,7 +253,7 @@ export function ShopClient({ products, categories, filters, locale }: Props) {
 
       <div className="grid gap-8 md:grid-cols-[220px_1fr] lg:grid-cols-[250px_1fr]">
         <aside className="hidden md:block">{filterContent}</aside>
-        <div>
+        <div className={isFetching ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
           {products.length > 0 ? (
             <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 lg:gap-6">
               {products.map((p) => (
