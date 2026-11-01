@@ -1,6 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { unstable_cache } from 'next/cache';
+import { createSupabasePublicClient } from '@/lib/supabase/server';
 import type { Product, LocalizedString, ProductColor, ProductVariant } from '@/lib/types';
 import { sanitizeSearchTerm, buildSearchOr } from './search';
 import { searchProducts } from '@/lib/search/meilisearch';
@@ -46,8 +47,12 @@ export function matchesPriceRange(product: Product, min?: number, max?: number):
   return true;
 }
 
-export async function listProducts(filters: ProductFilters): Promise<Product[]> {
-  const supabase = await createSupabaseServerClient();
+const PRODUCTS_TAG = 'products';
+const CATEGORIES_TAG = 'categories';
+const CATALOG_REVALIDATE_SECONDS = 120;
+
+async function _listProducts(filters: ProductFilters): Promise<Product[]> {
+  const supabase = createSupabasePublicClient();
   let query = supabase.from('products').select(PRODUCT_SELECT);
   if (filters.category) query = query.eq('category.slug', filters.category);
 
@@ -74,38 +79,54 @@ export async function listProducts(filters: ProductFilters): Promise<Product[]> 
   else if (filters.sort === 'desc') products.sort((a, b) => (b.salePrice ?? b.price) - (a.salePrice ?? a.price));
   return products;
 }
+export const listProducts = unstable_cache(_listProducts, ['list-products'], { tags: [PRODUCTS_TAG], revalidate: CATALOG_REVALIDATE_SECONDS });
 
-export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
-  const supabase = await createSupabaseServerClient();
+async function _getProductBySlug(slug: string): Promise<Product | null> {
+  const supabase = createSupabasePublicClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('slug', slug).maybeSingle();
   if (error) throw error;
   return data ? rowToProduct(data as unknown as DbProductRow) : null;
-});
-export async function getNewArrivals(limit = 4): Promise<Product[]> {
-  const supabase = await createSupabaseServerClient();
+}
+export const getProductBySlug = cache(
+  unstable_cache(_getProductBySlug, ['product-by-slug'], { tags: [PRODUCTS_TAG], revalidate: CATALOG_REVALIDATE_SECONDS }),
+);
+
+async function _getNewArrivals(limit: number): Promise<Product[]> {
+  const supabase = createSupabasePublicClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('is_new', true).order('created_at', { ascending: false }).limit(limit);
   if (error) throw error;
   return (data as unknown as DbProductRow[]).map(rowToProduct);
 }
-export async function getBestSellers(limit = 4): Promise<Product[]> {
-  const supabase = await createSupabaseServerClient();
+export const getNewArrivals = unstable_cache(_getNewArrivals, ['new-arrivals'], { tags: [PRODUCTS_TAG], revalidate: CATALOG_REVALIDATE_SECONDS });
+
+async function _getBestSellers(limit: number): Promise<Product[]> {
+  const supabase = createSupabasePublicClient();
   const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('is_best_seller', true).limit(limit);
   if (error) throw error;
   return (data as unknown as DbProductRow[]).map(rowToProduct);
 }
-export async function getRelatedProducts(product: Product, limit = 4): Promise<Product[]> {
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('category.slug', product.category).neq('id', product.id).limit(limit);
+export const getBestSellers = unstable_cache(_getBestSellers, ['best-sellers'], { tags: [PRODUCTS_TAG], revalidate: CATALOG_REVALIDATE_SECONDS });
+
+async function _getRelatedProductsByCategory(category: string, excludeId: string, limit: number): Promise<Product[]> {
+  const supabase = createSupabasePublicClient();
+  const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('category.slug', category).neq('id', excludeId).limit(limit);
   if (error) throw error;
   return (data as unknown as DbProductRow[]).map(rowToProduct);
 }
+const cachedRelatedProducts = unstable_cache(_getRelatedProductsByCategory, ['related-products'], { tags: [PRODUCTS_TAG], revalidate: CATALOG_REVALIDATE_SECONDS });
+export async function getRelatedProducts(product: Product, limit = 4): Promise<Product[]> {
+  return cachedRelatedProducts(product.category, product.id, limit);
+}
+
 export type CategoryOption = { id: string; slug: string; name: LocalizedString };
-export async function listCategories(): Promise<CategoryOption[]> {
-  const supabase = await createSupabaseServerClient();
+async function _listCategories(): Promise<CategoryOption[]> {
+  const supabase = createSupabasePublicClient();
   const { data, error } = await supabase.from('categories').select('id, slug, name_fr, name_ar').order('sort_order', { ascending: true });
   if (error) throw error;
   return (data as DbCategoryRow[]).map((c) => ({ id: c.id, slug: c.slug, name: { fr: c.name_fr, ar: c.name_ar } }));
 }
+export const listCategories = unstable_cache(_listCategories, ['list-categories'], { tags: [CATEGORIES_TAG], revalidate: 3600 });
+
 export type AdminProductRow = { id: string; slug: string; name_fr: string; name_ar: string; description_fr: string; description_ar: string; price: number; sale_price: number | null; category_id: string; is_new: boolean; is_best_seller: boolean; images: { path: string; sort_order: number }[]; };
 export async function listAdminProducts(): Promise<AdminProductRow[]> {
   const { requireAdmin } = await import('@/lib/auth/admin');
