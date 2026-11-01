@@ -27,8 +27,7 @@ import {
   type OrderFilters,
   type ProofKind,
   type ProofLink,
-  
-  
+  type RevenuePoint,
 } from '@/lib/admin/types';
 
 const PROOF_BUCKET = 'payment-proofs';
@@ -162,6 +161,15 @@ export function parseDashboardMetrics(raw: unknown): DashboardMetrics {
     }
   }
 
+  const revenueByDayRaw = raw.revenue_by_day;
+  const revenueByDay: RevenuePoint[] = [];
+  if (Array.isArray(revenueByDayRaw)) {
+    for (const item of revenueByDayRaw) {
+      if (!isRecord(item)) continue;
+      revenueByDay.push({ day: readString(item, 'day'), revenue: readNumber(item, 'revenue') });
+    }
+  }
+
   return {
     generatedAt: readString(raw, 'generated_at'),
     dayStart: readString(raw, 'day_start'),
@@ -178,6 +186,7 @@ export function parseDashboardMetrics(raw: unknown): DashboardMetrics {
     ordersByStatus,
     lowStockCount: readNumber(raw, 'low_stock_count'),
     lowStockItems,
+    revenueByDay,
   };
 }
 
@@ -344,5 +353,3 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
     return parseDashboardMetrics(data);
   });
 }
-
-

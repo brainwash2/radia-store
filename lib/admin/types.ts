@@ -7,10 +7,6 @@ export const ORDERS_PAGE_SIZE = 25;
 export const LOW_STOCK_THRESHOLD = 3;
 export const PROOF_URL_TTL_SECONDS = 300;
 
-// ---------------------------------------------------------------------------
-// Orders list / detail
-// ---------------------------------------------------------------------------
-
 export type OrderFilters = {
   status?: OrderStatus;
   paymentMethod?: PaymentMethod;
@@ -120,10 +116,6 @@ export type AdminOrderDetail = {
   history: AdminHistoryEntry[];
 };
 
-// ---------------------------------------------------------------------------
-// Dashboard
-// ---------------------------------------------------------------------------
-
 export type LowStockItem = {
   variantId: string;
   sku: string;
@@ -132,6 +124,9 @@ export type LowStockItem = {
   color: string;
   stock: number;
 };
+
+/** One day's booked revenue (non-cancelled orders created that Algiers day). */
+export type RevenuePoint = { day: string; revenue: number };
 
 export type DashboardMetrics = {
   generatedAt: string;
@@ -151,5 +146,6 @@ export type DashboardMetrics = {
   ordersByStatus: Record<OrderStatus, number>;
   lowStockCount: number;
   lowStockItems: LowStockItem[];
+  /** 30 points, oldest first, 0-filled for days with no orders. */
+  revenueByDay: RevenuePoint[];
 };
-
