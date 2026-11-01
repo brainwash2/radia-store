@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth/admin';
 import { createSupabaseServiceRoleClient } from '@/lib/supabase/server';
@@ -77,7 +77,6 @@ export async function createProductAction(_prev: ProductFormState, formData: For
       void indexProduct({
         id: newProduct.id, slug: newProduct.slug, name_fr: newProduct.name_fr, name_ar: newProduct.name_ar,
         description_fr: newProduct.description_fr, description_ar: newProduct.description_ar,
-        // Supabase returns joined tables as arrays. Handle the array here.
         category_slug: (newProduct.category as { slug: string }[] | null)?.[0]?.slug ?? '',
         price: newProduct.price, sale_price: newProduct.sale_price, is_active: true
       });
@@ -86,6 +85,7 @@ export async function createProductAction(_prev: ProductFormState, formData: For
 
   void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
+  revalidateTag('products');
   return { success: true };
 }
 
@@ -120,7 +120,6 @@ export async function updateProductAction(_prev: ProductFormState, formData: For
     void indexProduct({
       id: updatedProduct.id, slug: updatedProduct.slug, name_fr: updatedProduct.name_fr, name_ar: updatedProduct.name_ar,
       description_fr: updatedProduct.description_fr, description_ar: updatedProduct.description_ar,
-      // Supabase returns joined tables as arrays. Handle the array here.
       category_slug: (updatedProduct.category as { slug: string }[] | null)?.[0]?.slug ?? '',
       price: updatedProduct.price, sale_price: updatedProduct.sale_price, is_active: true
     });
@@ -128,6 +127,7 @@ export async function updateProductAction(_prev: ProductFormState, formData: For
 
   void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
+  revalidateTag('products');
   return { success: true };
 }
 
@@ -135,12 +135,13 @@ export async function deleteProductAction(productId: string): Promise<ProductFor
   await requireAdmin();
   if (!z.string().uuid().safeParse(productId).success) return { error: 'invalid id' };
   const supabase = createSupabaseServiceRoleClient();
-  
+
   const { error: deleteError } = await supabase.from('products').update({ is_active: false }).eq('id', productId);
   if (deleteError) return { error: deleteError.message };
 
   void removeProductFromIndex(productId);
   void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
+  revalidateTag('products');
   return { success: true };
 }

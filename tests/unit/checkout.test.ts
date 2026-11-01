@@ -22,6 +22,12 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "1.2.3.4" }),
 }));
 
+// Step 9: createOrderAction now calls revalidateTag('products') on success.
+// Outside a real Next request context, the real module throws — mock it.
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+}));
+
 import { createOrderAction } from "@/lib/actions/checkout";
 import { checkAndConsumeRateLimit } from "@/lib/auth/rate-limit";
 
@@ -45,7 +51,7 @@ function validForm(overrides: Record<string, string> = {}): FormData {
     note: "",
     paymentMethod: "cod",
     items: JSON.stringify([{ variantId: VALID_VARIANT, quantity: 2 }]),
-    honeypot: "", // honeypot
+    honeypot: "",
     idempotencyKey: IDEMPOTENCY,
     ...overrides,
   });
@@ -54,7 +60,6 @@ function validForm(overrides: Record<string, string> = {}): FormData {
 beforeEach(() => {
   vi.clearAllMocks();
   mockRpc.mockReset();
-  // Step 7: the signing secret is fail-closed (no more "dev-secret" fallback), so tests must provide one.
   vi.stubEnv("AUTOMATION_WEBHOOK_SECRET", "test-secret-0123456789abcdef");
 });
 
@@ -151,7 +156,7 @@ describe("createOrderAction", () => {
     expect(result.error).toMatch(/indisponible/);
     expect(mockRpc).not.toHaveBeenCalled();
 
-    vi.stubEnv("AUTOMATION_WEBHOOK_SECRET", "change-me"); // the .env.example placeholder is not a secret
+    vi.stubEnv("AUTOMATION_WEBHOOK_SECRET", "change-me");
     expect((await createOrderAction({ ok: false }, validForm())).ok).toBe(false);
     expect(mockRpc).not.toHaveBeenCalled();
   });
