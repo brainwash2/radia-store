@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { requireAccountPage } from '@/lib/auth/require-user';
 import { getCustomerOrder } from '@/lib/customer/orders';
 import { OrderTrackingTimeline } from '@/components/account/order-tracking-timeline';
+import { ReorderButton } from '@/components/account/reorder-button';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/admin/status-badge';
 import { formatDateTime, formatPhone } from '@/lib/admin/format';
 import { formatPrice } from '@/lib/format';
@@ -22,7 +23,10 @@ export default async function AccountOrderDetailPage({ params }: Props) {
           <h1 className="font-serif text-2xl md:text-3xl">Commande {order.publicId}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{formatDateTime(order.createdAt)}</p>
         </div>
-        <OrderStatusBadge status={order.status} />
+        <div className="flex items-center gap-3">
+          <OrderStatusBadge status={order.status} />
+          <ReorderButton items={order.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity }))} />
+        </div>
       </header>
 
       <section className="rounded-md border border-border bg-card p-4 shadow-sm md:p-6">
