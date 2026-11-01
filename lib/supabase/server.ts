@@ -33,6 +33,24 @@ export async function createSupabaseServerClient() {
 }
 
 /**
+ * Public, cookie-free client for the storefront catalog (products, categories,
+ * variants, images). No `cookies()` call, so it is safe to use inside
+ * `unstable_cache` — cached functions cannot touch request-scoped dynamic APIs.
+ * RLS still applies (anon role): `products_select` / `categories_select` /
+ * `product_variants_select` / `product_images_select` are all
+ * `to anon, authenticated using (is_active)` — identical for both roles, so
+ * dropping the user's session cookie changes nothing for these reads.
+ * NEVER use this for anything that differs per user (cart, orders, profile).
+ */
+export function createSupabasePublicClient() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  );
+}
+
+/**
  * Privileged client that bypasses RLS. NEVER use in user-facing reads.
  * Only for server actions that have already called `requireAdmin()`.
  */
