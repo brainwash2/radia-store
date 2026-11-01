@@ -85,7 +85,7 @@ export async function createProductAction(_prev: ProductFormState, formData: For
 
   void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
-  revalidateTag('products');
+  revalidateTag('products', { expire: 0 });
   return { success: true };
 }
 
@@ -127,7 +127,7 @@ export async function updateProductAction(_prev: ProductFormState, formData: For
 
   void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
-  revalidateTag('products');
+  revalidateTag('products', { expire: 0 });
   return { success: true };
 }
 
@@ -142,6 +142,6 @@ export async function deleteProductAction(productId: string): Promise<ProductFor
   void removeProductFromIndex(productId);
   void invalidateCache(CACHE_KEYS.dashboardMetrics);
   revalidatePath('/', 'layout');
-  revalidateTag('products');
+  revalidateTag('products', { expire: 0 });
   return { success: true };
 }

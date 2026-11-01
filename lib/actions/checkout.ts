@@ -58,7 +58,7 @@ export async function createOrderAction(_prev: CheckoutState, formData: FormData
   }
 
   const row = data as { public_id: string; total?: number; duplicate?: boolean; payment_method?: string };
-  revalidateTag('products');
+  revalidateTag('products', { expire: 0 });
   const method: PaymentMethod = isPaymentMethod(row.payment_method) ? row.payment_method : parsed.data.paymentMethod;
   const token = signConfirmationToken(row.public_id, phone);
   let whatsappUrl: string | undefined;
