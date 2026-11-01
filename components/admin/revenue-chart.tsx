@@ -33,7 +33,10 @@ export function RevenueChart({ data }: { data: RevenuePoint[] }) {
             tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))}
           />
           <Tooltip
-            formatter={(value: number) => [formatPrice(value), 'Réservé']}
+            formatter={(value): [string, string] => {
+              const n = typeof value === 'number' ? value : 0;
+              return [formatPrice(n), 'Réservé'];
+            }}
             contentStyle={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
             labelStyle={{ color: 'var(--foreground)' }}
           />
