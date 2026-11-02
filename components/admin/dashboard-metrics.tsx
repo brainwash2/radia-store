@@ -1,30 +1,13 @@
 import { MetricCard } from '@/components/admin/metric-card';
 import { OrdersByStatusChart } from '@/components/admin/orders-by-status-chart';
 import { RevenueChart } from '@/components/admin/revenue-chart';
-import { getDashboardMetrics } from '@/lib/admin/orders';
 import { formatDate, formatDateTime } from '@/lib/admin/format';
 import { formatPrice } from '@/lib/format';
 import { ORDER_STATUSES, STATUS_LABELS_FR } from '@/lib/orders/transitions';
 import type { DashboardMetrics } from '@/lib/admin/types';
-import { captureException } from '@/lib/observability/logger';
+import { Loader2 } from 'lucide-react';
 
-/** The async part of the dashboard — streamed in behind a <Suspense> boundary
- * so the page shell (title) renders immediately. */
-export async function DashboardMetricsSection() {
-  let m: DashboardMetrics;
-  try {
-    m = await getDashboardMetrics();
-    if (!m) throw new Error('Metrics returned undefined');
-  } catch (error) {
-    captureException(error, { area: 'admin.dashboard', severity: 'critical' });
-    return (
-      <div className="rounded-md border border-destructive/50 bg-destructive/10 p-6 text-destructive">
-        <h2 className="font-serif text-xl font-semibold">Erreur de chargement</h2>
-        <p className="mt-2 text-sm">Impossible de récupérer les métriques. Veuillez vérifier vos accès à la base de données ou réessayer plus tard.</p>
-      </div>
-    );
-  }
-
+export function DashboardMetricsSection({ data: m, isFetching }: { data: DashboardMetrics, isFetching: boolean }) {
   const statusData = ORDER_STATUSES.map((s) => ({
     status: STATUS_LABELS_FR[s],
     count: m.ordersByStatus[s],
@@ -32,9 +15,10 @@ export async function DashboardMetricsSection() {
   }));
 
   return (
-    <div className="space-y-10">
-      <p className="text-sm text-muted-foreground">
+    <div className="space-y-10 opacity-100 transition-opacity" style={{ opacity: isFetching ? 0.6 : 1 }}>
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
         Aujourd’hui : {formatDate(m.dayStart)} (heure d’Alger) · données de {formatDateTime(m.generatedAt)}
+        {isFetching && <Loader2 className="h-3 w-3 animate-spin" />}
       </p>
 
       <section aria-labelledby="todo-title" className="space-y-3">

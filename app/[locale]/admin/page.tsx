@@ -1,19 +1,17 @@
-import { Suspense } from 'react';
 import { requireAdminPage } from '@/lib/admin/guard';
-import { DashboardMetricsSection } from '@/components/admin/dashboard-metrics';
-import { DashboardSkeleton } from '@/components/admin/dashboard-skeleton';
+import { getDashboardMetrics } from '@/lib/admin/orders';
+import { DashboardClient } from '@/components/admin/dashboard-client';
 
 export default async function AdminDashboardPage() {
   await requireAdminPage();
+  const initialData = await getDashboardMetrics();
 
   return (
     <div className="space-y-10">
       <header>
         <h1 className="font-serif text-3xl md:text-4xl">Tableau de bord</h1>
       </header>
-      <Suspense fallback={<DashboardSkeleton />}>
-        <DashboardMetricsSection />
-      </Suspense>
+      <DashboardClient initialData={initialData} />
     </div>
   );
 }

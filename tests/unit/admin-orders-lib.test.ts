@@ -14,7 +14,7 @@ import {
   parseOrderFilters,
   proofKindFromPath,
   sanitizeOrderSearch,
-} from '@/lib/admin/orders';
+} from '@/lib/admin/parsers';
 import { hasActiveFilters, ordersQueryString } from '@/lib/admin/filters';
 import { amountToCollect, slipPaymentWarning } from '@/lib/admin/slip';
 import type { OrderFilters } from '@/lib/admin/types';
@@ -174,6 +174,7 @@ describe('parseDashboardMetrics', () => {
         { variant_id: 'v1', sku: 'SKU-1', product_name: 'Robe', size: 'M', color: 'Noir', stock: 2 },
         'garbage',
       ],
+      revenue_by_day: [{ day: '2026-10-20', revenue: 5000 }],
     });
     expect(m.bookedToday).toBe(13000);
     expect(m.realizedToday).toBe(7900);
@@ -181,6 +182,7 @@ describe('parseDashboardMetrics', () => {
     expect(m.lowStockItems).toEqual([
       { variantId: 'v1', sku: 'SKU-1', productName: 'Robe', size: 'M', color: 'Noir', stock: 2 },
     ]);
+    expect(m.revenueByDay).toEqual([{ day: '2026-10-20', revenue: 5000 }]);
   });
 
   it('refuses a payload that is not an object', () => {

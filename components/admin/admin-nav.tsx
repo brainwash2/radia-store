@@ -8,7 +8,6 @@ type NavItem = { href: string; label: string; exact?: boolean };
 const ITEMS: readonly NavItem[] = [
   { href: '/admin', label: 'Tableau de bord', exact: true },
   { href: '/admin/orders', label: 'Commandes' },
-
   { href: '/admin/products', label: 'Produits' },
   { href: '/admin/shipping', label: 'Livraison' },
   { href: '/admin/users', label: 'Utilisateurs' },
@@ -26,6 +25,7 @@ export function AdminNav() {
             <li key={item.href}>
               <Link
                 href={item.href}
+                prefetch={true}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   '-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium transition-colors',
