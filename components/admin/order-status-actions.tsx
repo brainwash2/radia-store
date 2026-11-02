@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,15 +27,11 @@ type Props = {
   orderId: string;
   publicId: string;
   status: OrderStatus;
-  /** Prepaid order whose payment is not verified yet: "confirm" is blocked (the database enforces it too). */
   confirmBlocked: boolean;
 };
 
 const CARRIER_SUGGESTIONS: readonly string[] = ['Yalidine', 'ZR Express', 'Maystro Delivery'];
-
-/** Statuses that need a second click because they cannot be undone. */
 const NEEDS_CONFIRMATION: ReadonlySet<OrderStatus> = new Set<OrderStatus>(['delivered', 'returned', 'cancelled']);
-
 const DESTRUCTIVE: ReadonlySet<OrderStatus> = new Set<OrderStatus>(['returned', 'cancelled']);
 
 export function OrderStatusActions({ orderId, publicId, status, confirmBlocked }: Props) {
@@ -43,6 +40,7 @@ export function OrderStatusActions({ orderId, publicId, status, confirmBlocked }
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
   const [pending, startTransition] = useTransition();
+  const queryClient = useQueryClient();
 
   const options = nextStatuses(status);
 
@@ -65,6 +63,11 @@ export function OrderStatusActions({ orderId, publicId, status, confirmBlocked }
       });
       if (result.ok) {
         toast.success(`Commande ${publicId} : ${STATUS_LABELS_FR[to].toLowerCase()}.`);
+        
+        // Invalidate TanStack Query caches so the dashboard updates instantly
+        queryClient.invalidateQueries({ queryKey: ['admin-metrics'] });
+        queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+
         if (result.data.refundRequired) {
           toast.warning('Cette commande était déjà payée : pensez à rembourser le client (étape manuelle).', {
             duration: 12000,
@@ -78,7 +81,6 @@ export function OrderStatusActions({ orderId, publicId, status, confirmBlocked }
   };
 
   const onClick = (to: OrderStatus) => {
-    // Shipping needs the carrier form; destructive / final steps need a second click.
     if (to === 'shipped' || NEEDS_CONFIRMATION.has(to)) {
       setTarget(to);
       return;
