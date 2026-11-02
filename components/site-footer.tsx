@@ -52,7 +52,7 @@ export function SiteFooter() {
               <li><FooterLink href="/contact">{t('returns')}</FooterLink></li>
               <li><FooterLink href="/contact">{t('faq')}</FooterLink></li>
             </ul>
-            <a href={generateWhatsAppUrl('213555000000', 'Hello RadiaStore')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-md bg-[#25D366] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
+            <a href={generateWhatsAppUrl('213542849331', 'Hello RadiaStore')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-md bg-[#25D366] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
               <MessageCircle className="h-4 w-4" fill="white" />
               WhatsApp
             </a>

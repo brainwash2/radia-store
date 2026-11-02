@@ -33,7 +33,7 @@ export function WhatsAppFloat() {
   }, []);
 
   const handleClick = () => {
-    const url = generateWhatsAppUrl('213555000000', t('whatsappFloat'));
+    const url = generateWhatsAppUrl('213542849331', t('whatsappFloat'));
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
