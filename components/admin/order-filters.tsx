@@ -150,8 +150,14 @@ export function OrderFiltersForm({ filters }: { filters: OrderFilters }) {
             inputMode="numeric"
             min={1}
             max={99}
-            value={filters.wilaya ?? ''}
-            onChange={(e) => updateFilter('wilaya', e.target.value)}
+            defaultValue={filters.wilaya ?? ''}
+            onBlur={(e) => updateFilter('wilaya', e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                updateFilter('wilaya', e.currentTarget.value);
+              }
+            }}
             placeholder="16"
           />
         </Field>
