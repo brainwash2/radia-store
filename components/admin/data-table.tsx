@@ -46,7 +46,8 @@ export function AdminDataTable<T>({
 
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto rounded-md border border-border bg-card shadow-sm">
+      {/* Desktop Table */}
+      <div className="hidden md:block overflow-x-auto rounded-md border border-border bg-card shadow-sm">
         <table className="w-full min-w-[720px] text-left text-sm" suppressHydrationWarning>
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -95,8 +96,36 @@ export function AdminDataTable<T>({
         </table>
       </div>
 
+      {/* Mobile Cards */}
+      <div className="space-y-3 md:hidden">
+        {table.getRowModel().rows.length === 0 ? (
+          <p className="rounded-md border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
+            {emptyMessage}
+          </p>
+        ) : (
+          table.getRowModel().rows.map((row) => (
+            <div key={row.id} className="rounded-md border border-border bg-card p-4 shadow-sm space-y-3">
+              {row.getVisibleCells().map((cell) => {
+                const header = cell.column.columnDef.header;
+                // Skip rendering empty headers or actions in a vertical stack if they take too much space
+                return (
+                  <div key={cell.id} className="flex flex-col gap-1 text-sm">
+                    {typeof header === 'string' && header !== 'Actions' && (
+                      <span className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">
+                        {header}
+                      </span>
+                    )}
+                    <div>{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
+                  </div>
+                );
+              })}
+            </div>
+          ))
+        )}
+      </div>
+
       {pageCount > 1 ? (
-        <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
+        <nav aria-label="Pagination" className="flex items-center justify-between gap-3 pt-2">
           <Button
             type="button"
             variant="outline"

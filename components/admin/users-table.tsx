@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState, useTransition } from 'react';
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { type ColumnDef } from '@tanstack/react-table';
 import { AdminDataTable } from '@/components/admin/data-table';
@@ -17,18 +16,9 @@ const ROLE_ERRORS: Record<string, string> = {
   unauthorized: 'Action réservée aux administrateurs.',
 };
 
-export function AdminUsersTable({ rows, page, pageCount, currentAdminId }: { rows: AdminUserRow[]; page: number; pageCount: number; currentAdminId: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+export function AdminUsersTable({ rows, page, pageCount, currentAdminId, onPageChange }: { rows: AdminUserRow[]; page: number; pageCount: number; currentAdminId: string; onPageChange: (page: number) => void }) {
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  const goToPage = (next: number) => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set('page', String(next));
-    router.push(`${pathname}?${params.toString()}`);
-  };
 
   const toggleRole = (user: AdminUserRow) => {
     const nextRole = user.role === 'admin' ? 'customer' : 'admin';
@@ -96,6 +86,6 @@ export function AdminUsersTable({ rows, page, pageCount, currentAdminId }: { row
   );
 
   return (
-    <AdminDataTable columns={columns} data={rows} page={page} pageCount={pageCount} onPageChange={goToPage} getRowId={(row) => row.id} emptyMessage="Aucun utilisateur." />
+    <AdminDataTable columns={columns} data={rows} page={page} pageCount={pageCount} onPageChange={onPageChange} getRowId={(row) => row.id} emptyMessage="Aucun utilisateur." />
   );
 }

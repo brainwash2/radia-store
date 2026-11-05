@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { type ColumnDef } from '@tanstack/react-table';
@@ -14,13 +13,16 @@ import { AdminDataTable } from '@/components/admin/data-table';
 import { ProductFormDialog } from '@/components/admin/product-form-dialog';
 import { deleteProductAction } from '@/lib/actions/admin-products';
 
-type Props = { products: AdminProductRow[]; categories: CategoryOption[]; page: number; pageCount: number };
+type Props = {
+  products: AdminProductRow[];
+  categories: CategoryOption[];
+  page: number;
+  pageCount: number;
+  onPageChange: (page: number) => void;
+};
 
-export function AdminProductsTable({ products, categories, page, pageCount }: Props) {
+export function AdminProductsTable({ products, categories, page, pageCount, onPageChange }: Props) {
   const t = useTranslations('Admin');
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const [deleteTarget, setDeleteTarget] = useState<AdminProductRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -42,12 +44,6 @@ export function AdminProductsTable({ products, categories, page, pageCount }: Pr
     }
   };
 
-  const goToPage = (next: number) => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set('page', String(next));
-    router.push(`${pathname}?${params.toString()}`);
-  };
-
   const columns = useMemo<ColumnDef<AdminProductRow>[]>(
     () => [
       { id: 'name', header: t('nameFr'), accessorKey: 'name_fr' },
@@ -60,19 +56,19 @@ export function AdminProductsTable({ products, categories, page, pageCount }: Pr
       },
       {
         id: 'actions',
-        header: t('actions'),
+        header: 'Actions',
         enableSorting: false,
         cell: ({ row }) => (
           <div className="flex gap-2">
             <ProductFormDialog categories={categories} product={row.original}>
               <Button variant="outline" size="sm">
                 <Pencil className="me-1 h-3.5 w-3.5" />
-                {t('editProduct')}
+                Modifier
               </Button>
             </ProductFormDialog>
             <Button variant="outline" size="sm" onClick={() => setDeleteTarget(row.original)}>
               <Trash2 className="me-1 h-3.5 w-3.5" />
-              {t('deleteProduct')}
+              Suppr.
             </Button>
           </div>
         ),
@@ -97,7 +93,7 @@ export function AdminProductsTable({ products, categories, page, pageCount }: Pr
         data={products}
         page={page}
         pageCount={pageCount}
-        onPageChange={goToPage}
+        onPageChange={onPageChange}
         getRowId={(row) => row.id}
         emptyMessage={t('noProducts')}
       />
