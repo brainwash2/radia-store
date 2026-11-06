@@ -4,6 +4,7 @@ import { Link, usePathname } from '@/i18n/routing';
 import { useTranslations, useLocale } from 'next-intl';
 import { Search, ShoppingBag, Menu, X, Globe, LogOut } from 'lucide-react';
 import { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useCartStore } from '@/lib/cart-store';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -138,24 +139,43 @@ export function SiteHeader() {
               <Link href="/admin">{t('admin')}</Link>
             </Button>
           )}
+          
           <Button variant="ghost" size="icon" onClick={openCart} className="relative" aria-label={t('cart')}>
             <ShoppingBag className="h-5 w-5" />
-            {mounted && totalItems > 0 && (
-              <span className="absolute -top-1 -end-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">{totalItems}</span>
-            )}
+            <AnimatePresence>
+              {mounted && totalItems > 0 && (
+                <motion.span 
+                  key={totalItems}
+                  initial={{ scale: 0.5, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.5, opacity: 0 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 15 }}
+                  className="absolute -top-1 -end-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground"
+                >
+                  {totalItems}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </Button>
         </div>
       </div>
 
-      {searchOpen && (
-        <div className="border-t border-border bg-background px-4 py-3 md:px-6 lg:px-8">
-          <form onSubmit={handleSearch} className="mx-auto flex max-w-2xl gap-2">
-            <Input type="search" placeholder={t('searchPlaceholder')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} autoFocus className="flex-1" />
-            <Button type="submit" size="default"><Search className="h-4 w-4" /></Button>
-            <Button type="button" variant="ghost" size="icon" onClick={() => setSearchOpen(false)}><X className="h-4 w-4" /></Button>
-          </form>
-        </div>
-      )}
+      <AnimatePresence>
+        {searchOpen && (
+          <motion.div 
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden border-t border-border bg-background px-4 py-3 md:px-6 lg:px-8"
+          >
+            <form onSubmit={handleSearch} className="mx-auto flex max-w-2xl gap-2">
+              <Input type="search" placeholder={t('searchPlaceholder')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} autoFocus className="flex-1" />
+              <Button type="submit" size="default"><Search className="h-4 w-4" /></Button>
+              <Button type="button" variant="ghost" size="icon" onClick={() => setSearchOpen(false)}><X className="h-4 w-4" /></Button>
+            </form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }

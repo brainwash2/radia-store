@@ -3,7 +3,7 @@
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { AdminProductsTable } from '@/components/admin/admin-products-table';
-import type { AdminProductPage, AdminProductRow, CategoryOption } from '@/lib/products/queries';
+import type { AdminProductPage, CategoryOption } from '@/lib/products/queries';
 import { Loader2 } from 'lucide-react';
 
 async function fetchProducts(page: number): Promise<AdminProductPage> {

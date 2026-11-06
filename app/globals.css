@@ -87,7 +87,7 @@
   --radius-sm: calc(var(--radius) - 4px);
   --font-sans: system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif;
   --font-serif: Georgia, Cambria, "Times New Roman", serif;
-  --font-cairo: var(--font-cairo), system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif;
+  --font-cairo: 'Cairo', 'Tajawal', system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif;
 }
 
 @layer base {

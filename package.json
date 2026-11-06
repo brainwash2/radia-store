@@ -28,6 +28,7 @@
     "@tanstack/react-table": "^8.21.3",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
+    "framer-motion": "^12.43.0",
     "ioredis": "^5.11.1",
     "lucide-react": "^1.0.0",
     "meilisearch": "^0.41.0",

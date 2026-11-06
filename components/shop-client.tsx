@@ -5,7 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Loader2, SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { usePathname, useRouter } from '@/i18n/routing';
 import { ALL_COLORS, ALL_SIZES, type Product } from '@/lib/types';
 import { ProductCard } from '@/components/product-card';
@@ -35,12 +36,22 @@ async function fetchProducts(filters: ProductFilters): Promise<Product[]> {
   return body.products;
 }
 
+function ProductSkeleton() {
+  return (
+    <div className="space-y-3">
+      <div className="aspect-[3/4] w-full rounded-sm skeleton-shimmer" />
+      <div className="h-4 w-3/4 rounded skeleton-shimmer" />
+      <div className="h-4 w-1/4 rounded skeleton-shimmer" />
+    </div>
+  );
+}
+
 export function ShopClient({ products: initialProducts, categories, filters: initialFilters, locale }: Props) {
   const t = useTranslations('Shop');
-
   const router = useRouter();
   const pathname = usePathname();
   const urlParams = useSearchParams();
+
   const filters = useMemo(
     () =>
       parseProductFilters({
@@ -135,10 +146,8 @@ export function ShopClient({ products: initialProducts, categories, filters: ini
             <button
               key={s}
               type="button"
-              onClick={() =>
-                updateFilter('size', filters.size === s ? undefined : s)
-              }
-              className={`h-9 min-w-9 rounded-md border px-2 text-xs ${
+              onClick={() => updateFilter('size', filters.size === s ? undefined : s)}
+              className={`h-9 min-w-9 rounded-md border px-2 text-xs transition-colors ${
                 filters.size === s
                   ? 'border-primary bg-primary text-primary-foreground'
                   : 'border-border hover:border-primary/50'
@@ -157,14 +166,12 @@ export function ShopClient({ products: initialProducts, categories, filters: ini
             <button
               key={c.hex}
               type="button"
-              onClick={() =>
-                updateFilter('color', filters.color === c.hex ? undefined : c.hex)
-              }
+              onClick={() => updateFilter('color', filters.color === c.hex ? undefined : c.hex)}
               aria-label={c.name[locale]}
-              className={`h-8 w-8 rounded-full border-2 ${
+              className={`h-8 w-8 rounded-full border-2 transition-all ${
                 filters.color === c.hex
-                  ? 'border-primary ring-2 ring-primary/20'
-                  : 'border-black/10'
+                  ? 'border-primary ring-2 ring-primary/20 scale-110'
+                  : 'border-black/10 hover:scale-105'
               }`}
               style={{ backgroundColor: c.hex }}
             />
@@ -208,9 +215,7 @@ export function ShopClient({ products: initialProducts, categories, filters: ini
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-16">
       <div className="mb-8">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-          RadiaStore
-        </p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">RadiaStore</p>
         <h1 className="font-serif text-4xl md:text-5xl">{t('title')}</h1>
         <p className="mt-2 text-muted-foreground">{t('subtitle')}</p>
       </div>
@@ -231,16 +236,13 @@ export function ShopClient({ products: initialProducts, categories, filters: ini
           </SheetContent>
         </Sheet>
 
-        <span className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           {t('resultsCount', { count: products.length })}
-          {isFetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
         </span>
 
         <select
           value={filters.sort ?? ''}
-          onChange={(e) =>
-            updateFilter('sort', (e.target.value || undefined) as ProductFilters['sort'])
-          }
+          onChange={(e) => updateFilter('sort', (e.target.value || undefined) as ProductFilters['sort'])}
           className="h-10 rounded-md border border-input bg-background px-3 text-sm"
         >
           <option value="">{t('sortBy')}</option>
@@ -253,22 +255,43 @@ export function ShopClient({ products: initialProducts, categories, filters: ini
 
       <div className="grid gap-8 md:grid-cols-[220px_1fr] lg:grid-cols-[250px_1fr]">
         <aside className="hidden md:block">{filterContent}</aside>
-        <div className={isFetching ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
-          {products.length > 0 ? (
-            <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 lg:gap-6">
-              {products.map((p) => (
-                <ProductCard key={p.id} product={p} />
-              ))}
-            </div>
-          ) : (
-            <div className="flex min-h-[350px] flex-col items-center justify-center text-center">
-              <p className="font-serif text-2xl">{t('noResults')}</p>
-              <p className="mt-2 text-sm text-muted-foreground">{t('noResultsDesc')}</p>
-              <Button variant="outline" className="mt-5" onClick={clearAll}>
-                {t('clearFilters')}
-              </Button>
-            </div>
-          )}
+        <div>
+          <AnimatePresence mode="wait">
+            {isFetching && !products.length ? (
+              <motion.div 
+                key="skeleton"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 lg:gap-6"
+              >
+                {Array.from({ length: 8 }).map((_, i) => <ProductSkeleton key={i} />)}
+              </motion.div>
+            ) : products.length > 0 ? (
+              <motion.div 
+                key="products"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className={`grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 lg:gap-6 transition-opacity duration-300 ${isFetching ? 'opacity-50' : 'opacity-100'}`}
+              >
+                {products.map((p) => <ProductCard key={p.id} product={p} />)}
+              </motion.div>
+            ) : (
+              <motion.div 
+                key="empty"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="flex min-h-[350px] flex-col items-center justify-center text-center"
+              >
+                <p className="font-serif text-2xl">{t('noResults')}</p>
+                <p className="mt-2 text-sm text-muted-foreground">{t('noResultsDesc')}</p>
+                <Button variant="outline" className="mt-5" onClick={clearAll}>
+                  {t('clearFilters')}
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </div>

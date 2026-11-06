@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { Link } from '@/i18n/routing';
 import { useTranslations, useLocale } from 'next-intl';
 import { Heart, ShoppingBag } from 'lucide-react';
+import { motion } from 'framer-motion';
 import type { Product } from '@/lib/types';
 import { formatPrice } from '@/lib/format';
 
@@ -16,7 +17,13 @@ export function ProductCard({ product }: { product: Product }) {
     : 0;
 
   return (
-    <article className="group relative min-w-0">
+    <motion.article 
+      initial={{ opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "-50px" }}
+      transition={{ duration: 0.4 }}
+      className="group relative min-w-0"
+    >
       <Link href={`/product/${product.slug}`} className="block">
         <div className="relative aspect-[3/4] overflow-hidden rounded-sm bg-secondary">
           <Image
@@ -28,7 +35,7 @@ export function ProductCard({ product }: { product: Product }) {
           />
           <div className="absolute start-3 top-3 flex flex-col gap-1.5">
             {product.isNew && (
-              <span className="rounded-sm bg-background/95 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider">
+              <span className="rounded-sm bg-background/95 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider backdrop-blur-sm">
                 {t('new')}
               </span>
             )}
@@ -46,12 +53,12 @@ export function ProductCard({ product }: { product: Product }) {
           <button
             type="button"
             onClick={(event) => event.preventDefault()}
-            className="absolute end-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-background/90 opacity-0 transition group-hover:opacity-100"
-            aria-label={t('new')}
+            className="absolute end-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-background/90 opacity-0 transition duration-300 group-hover:opacity-100"
+            aria-label="Add to wishlist"
           >
             <Heart className="h-4 w-4" />
           </button>
-          <div className="absolute inset-x-0 bottom-0 translate-y-full bg-primary px-3 py-3 text-center text-xs font-semibold text-primary-foreground transition-transform group-hover:translate-y-0">
+          <div className="absolute inset-x-0 bottom-0 translate-y-full bg-primary/95 backdrop-blur-sm px-3 py-3 text-center text-xs font-semibold text-primary-foreground transition-transform duration-300 group-hover:translate-y-0">
             <ShoppingBag className="me-2 inline-block h-3.5 w-3.5" />
             {t('shopNow')}
           </div>
@@ -61,7 +68,7 @@ export function ProductCard({ product }: { product: Product }) {
         <div className="flex items-start justify-between gap-2">
           <Link
             href={`/product/${product.slug}`}
-            className="line-clamp-1 text-sm font-medium hover:text-primary"
+            className="line-clamp-1 text-sm font-medium hover:text-primary transition-colors"
           >
             {product.name[locale]}
           </Link>
@@ -80,13 +87,13 @@ export function ProductCard({ product }: { product: Product }) {
           {product.colors.slice(0, 4).map((color) => (
             <span
               key={color.hex}
-              className="h-3 w-3 rounded-full border border-black/10"
+              className="h-3 w-3 rounded-full border border-black/10 shadow-sm"
               style={{ backgroundColor: color.hex }}
               title={color.name[locale]}
             />
           ))}
         </div>
       </div>
-    </article>
+    </motion.article>
   );
 }
