@@ -14,7 +14,8 @@
     "cart": "السلة",
     "language": "اللغة",
     "menu": "القائمة",
-    "allProducts": "كل المنتجات"
+    "allProducts": "كل المنتجات",
+    "account": "حسابي"
   },
   "Home": {
     "heroTitle": "الأناقة الجزائرية، توصل إلى باب منزلك",
@@ -99,7 +100,11 @@
     "addedToCart": "تمت الإضافة إلى السلة",
     "selectSizeFirst": "الرجاء اختيار المقاس",
     "selectColorFirst": "الرجاء اختيار اللون",
-    "freeShipping": "التوصيل متاح لجميع الولايات"
+    "freeShipping": "التوصيل متاح لجميع الولايات",
+    "imagePreview": "معاينة الصورة",
+    "closePreview": "إغلاق المعاينة",
+    "decreaseQuantity": "تقليل الكمية",
+    "increaseQuantity": "زيادة الكمية"
   },
   "Cart": {
     "title": "سلتي",
@@ -118,7 +123,10 @@
     "quantity": "الكمية",
     "freeShippingNote": "يتم حساب تكاليف الشحن عند الطلب",
     "clearCart": "مسح السلة",
-    "clearCartConfirm": "هل أنت متأكد من مسح السلة؟"
+    "clearCartConfirm": "هل أنت متأكد من مسح السلة؟",
+    "itemUnavailable": "هذا الخيار غير متوفر أو أن الكمية تتجاوز المخزون. عدّل الكمية أو احذف المنتج قبل إتمام الطلب.",
+    "decreaseQuantity": "تقليل الكمية",
+    "increaseQuantity": "زيادة الكمية"
   },
   "Checkout": {
     "title": "اطلب",

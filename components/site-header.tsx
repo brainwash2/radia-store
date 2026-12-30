@@ -73,7 +73,9 @@ export function SiteHeader() {
               )}
               <div className="my-2 h-px bg-border" />
               {user ? (
-                <form action={logoutAction}>
+                <>
+                  <MobileNavLink href="/account" label={t('account')} onClick={() => setMobileOpen(false)} />
+                  <form action={logoutAction}>
                   <button
                     type="submit"
                     className="flex min-h-[44px] w-full items-center gap-2 rounded-md px-3 py-2 text-base font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
@@ -82,7 +84,8 @@ export function SiteHeader() {
                     <LogOut className="h-4 w-4" />
                     {tAuth('signOut')}
                   </button>
-                </form>
+                  </form>
+                </>
               ) : (
                 <>
                   <MobileNavLink href="/login" label={tAuth('loginCta')} onClick={() => setMobileOpen(false)} />
@@ -107,14 +110,14 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-1 md:gap-2">
-          <Button variant="ghost" size="icon" onClick={() => setSearchOpen(!searchOpen)} aria-label={t('search')}>
+          <Button variant="ghost" size="icon" onClick={() => setSearchOpen(!searchOpen)} aria-label={t('search')} aria-expanded={searchOpen} aria-controls="site-header-search">
             <Search className="h-5 w-5" />
           </Button>
           <LanguageSwitcher />
           {mounted && user ? (
             <div className="flex items-center gap-2">
               <Button asChild variant="ghost" size="sm">
-                <Link href="/account">Mon compte</Link>
+                <Link href="/account">{t('account')}</Link>
               </Button>
               <form action={logoutAction}>
               
@@ -166,10 +169,10 @@ export function SiteHeader() {
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden border-t border-border bg-background px-4 py-3 md:px-6 lg:px-8"
+            id="site-header-search" className="overflow-hidden border-t border-border bg-background px-4 py-3 md:px-6 lg:px-8"
           >
             <form onSubmit={handleSearch} className="mx-auto flex max-w-2xl gap-2">
-              <Input type="search" placeholder={t('searchPlaceholder')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} autoFocus className="flex-1" />
+              <Input type="search" aria-label={t('searchPlaceholder')} placeholder={t('searchPlaceholder')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} autoFocus className="flex-1" />
               <Button type="submit" size="default"><Search className="h-4 w-4" /></Button>
               <Button type="button" variant="ghost" size="icon" onClick={() => setSearchOpen(false)}><X className="h-4 w-4" /></Button>
             </form>
@@ -189,6 +192,7 @@ function MobileNavLink({ href, label, onClick }: { href: string; label: string; 
 }
 
 function LanguageSwitcher() {
+  const t = useTranslations('Nav');
   const locale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
@@ -201,7 +205,7 @@ function LanguageSwitcher() {
   };
 
   if (!mounted) {
-    return <Button variant="ghost" size="icon" aria-label="Language"><Globe className="h-5 w-5" /></Button>;
+    return <Button variant="ghost" size="icon" aria-label={t('language')}><Globe className="h-5 w-5" /></Button>;
   }
 
   return (

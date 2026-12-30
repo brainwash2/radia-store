@@ -48,6 +48,7 @@ function ProductSkeleton() {
 
 export function ShopClient({ products: initialProducts, categories, filters: initialFilters, locale }: Props) {
   const t = useTranslations('Shop');
+  const tCommon = useTranslations('Common');
   const router = useRouter();
   const pathname = usePathname();
   const urlParams = useSearchParams();
@@ -77,8 +78,8 @@ export function ShopClient({ products: initialProducts, categories, filters: ini
   });
 
   useEffect(() => {
-    if (isError) toast.error('Impossible de charger les produits.');
-  }, [isError]);
+    if (isError) toast.error(tCommon('error'));
+  }, [isError, tCommon]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [minPrice, setMinPrice] = useState(filters.minPrice?.toString() ?? '');
@@ -146,6 +147,7 @@ export function ShopClient({ products: initialProducts, categories, filters: ini
             <button
               key={s}
               type="button"
+              aria-pressed={filters.size === s}
               onClick={() => updateFilter('size', filters.size === s ? undefined : s)}
               className={`h-9 min-w-9 rounded-md border px-2 text-xs transition-colors ${
                 filters.size === s
@@ -241,6 +243,7 @@ export function ShopClient({ products: initialProducts, categories, filters: ini
         </span>
 
         <select
+          aria-label={t('sortBy')}
           value={filters.sort ?? ''}
           onChange={(e) => updateFilter('sort', (e.target.value || undefined) as ProductFilters['sort'])}
           className="h-10 rounded-md border border-input bg-background px-3 text-sm"
