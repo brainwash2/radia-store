@@ -11,10 +11,13 @@ test.describe('Shop browsing', () => {
     expect(hasHorizontalOverflow).toBe(false);
   });
 
-  test('product-card actions are not nested inside product links', async ({ page }) => {
-    await page.goto('/fr');
-    const nestedButtons = await page.locator('a button').count();
-    expect(nestedButtons).toBe(0);
+  test('product-card quick-add is a separate control from product navigation', async ({ page }) => {
+    await page.goto('/fr/shop');
+    const productCard = page.getByTestId('product-card').first();
+    await expect(productCard).toBeVisible();
+    await expect(productCard.getByRole('link').first()).toBeVisible();
+    await expect(productCard.getByRole('button').first()).toBeVisible();
+    expect(await productCard.locator('a button').count()).toBe(0);
   });
   test('category filter updates URL and results', async ({ page }) => {
     await page.goto('/fr/shop');

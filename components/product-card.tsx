@@ -44,6 +44,7 @@ export function ProductCard({ product }: { product: Product }) {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: '-40px' }}
       transition={{ duration: 0.35 }}
+      data-testid="product-card"
       className="group flex min-w-0 flex-col"
     >
       <Link
