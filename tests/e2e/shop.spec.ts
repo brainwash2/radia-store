@@ -1,6 +1,21 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Shop browsing', () => {
+
+  test('homepage hero fits the viewport without horizontal overflow', async ({ page }) => {
+    await page.goto('/fr');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+  });
+
+  test('product-card actions are not nested inside product links', async ({ page }) => {
+    await page.goto('/fr');
+    const nestedButtons = await page.locator('a button').count();
+    expect(nestedButtons).toBe(0);
+  });
   test('category filter updates URL and results', async ({ page }) => {
     await page.goto('/fr/shop');
     await page.getByLabel('Catégorie').selectOption('women');

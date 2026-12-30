@@ -145,7 +145,8 @@ export function CartPage() {
     !isError &&
     lines.length > 0 &&
     !hasUnverifiedItems &&
-    resolved.every((item) => item.price >= 0);
+    subtotal > 0 &&
+    resolved.every((item) => item.price > 0);
 
   if (lines.length === 0) {
     return (
@@ -309,7 +310,7 @@ export function CartPage() {
             <div className="flex justify-between gap-3">
               <span className="text-muted-foreground">{t('subtotal')}</span>
               <span className="font-medium tabular-nums">
-                {isLoading || isError || !infoByVariant ? '—' : formatPrice(subtotal)}
+                {!canCheckout ? '—' : formatPrice(subtotal)}
               </span>
             </div>
             <div className="flex justify-between gap-3">
@@ -325,7 +326,7 @@ export function CartPage() {
           <div className="mb-6 flex justify-between gap-3 text-lg font-semibold">
             <span>{t('total')}</span>
             <span className="text-primary tabular-nums">
-              {isLoading || isError || !infoByVariant ? '—' : formatPrice(subtotal)}
+              {!canCheckout ? '—' : formatPrice(subtotal)}
             </span>
           </div>
 
