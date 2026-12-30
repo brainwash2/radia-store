@@ -304,7 +304,7 @@ export function CartPage() {
         </div>
 
         <aside className="h-fit rounded-lg border border-border bg-card p-6 shadow-sm lg:sticky lg:top-24">
-          <h2 className="mb-6 font-serif text-2xl">{t('total')}</h2>
+          <h2 className="mb-6 font-serif text-2xl">{t('summary')}</h2>
 
           <div className="space-y-3 text-sm">
             <div className="flex justify-between gap-3">
@@ -322,13 +322,6 @@ export function CartPage() {
           </div>
 
           <div className="my-6 border-t border-border" />
-
-          <div className="mb-6 flex justify-between gap-3 text-lg font-semibold">
-            <span>{t('total')}</span>
-            <span className="text-primary tabular-nums">
-              {!canCheckout ? '—' : formatPrice(subtotal)}
-            </span>
-          </div>
 
           {canCheckout ? (
             <Button asChild className="w-full" size="lg">

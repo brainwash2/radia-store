@@ -104,7 +104,8 @@
     "imagePreview": "معاينة الصورة",
     "closePreview": "إغلاق المعاينة",
     "decreaseQuantity": "تقليل الكمية",
-    "increaseQuantity": "زيادة الكمية"
+    "increaseQuantity": "زيادة الكمية",
+    "stockLimitReached": "لقد وصلت إلى الحد الأقصى للكمية في سلتك"
   },
   "Cart": {
     "title": "سلتي",
@@ -126,7 +127,8 @@
     "clearCartConfirm": "هل أنت متأكد من مسح السلة؟",
     "itemUnavailable": "هذا الخيار غير متوفر أو أن الكمية تتجاوز المخزون. عدّل الكمية أو احذف المنتج قبل إتمام الطلب.",
     "decreaseQuantity": "تقليل الكمية",
-    "increaseQuantity": "زيادة الكمية"
+    "increaseQuantity": "زيادة الكمية",
+    "summary": "ملخص الطلب"
   },
   "Checkout": {
     "title": "اطلب",

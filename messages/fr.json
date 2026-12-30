@@ -104,7 +104,8 @@
     "imagePreview": "Aperçu de l'image",
     "closePreview": "Fermer l'aperçu",
     "decreaseQuantity": "Diminuer la quantité",
-    "increaseQuantity": "Augmenter la quantité"
+    "increaseQuantity": "Augmenter la quantité",
+    "stockLimitReached": "La quantité maximale est déjà dans votre panier"
   },
   "Cart": {
     "title": "Mon panier",
@@ -126,7 +127,8 @@
     "clearCartConfirm": "Êtes-vous sûr de vouloir vider le panier ?",
     "itemUnavailable": "Cet article n'est plus disponible dans cette variante ou la quantité dépasse le stock. Modifiez-le ou retirez-le avant de commander.",
     "decreaseQuantity": "Diminuer la quantité",
-    "increaseQuantity": "Augmenter la quantité"
+    "increaseQuantity": "Augmenter la quantité",
+    "summary": "Récapitulatif"
   },
   "Checkout": {
     "title": "Commander",

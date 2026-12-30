@@ -23,9 +23,17 @@ export function ProductCard({ product }: { product: Product }) {
   const addLine = useCartStore((state) => state.addLine);
   const openCart = useCartStore((state) => state.openCart);
   const availableVariant = product.variants.find((variant) => variant.stock > 0);
+  const existingQuantity = useCartStore((state) =>
+    availableVariant
+      ? state.lines.find((line) => line.variantId === availableVariant.id)?.quantity ?? 0
+      : 0,
+  );
+  const canQuickAdd = Boolean(
+    availableVariant && existingQuantity < availableVariant.stock,
+  );
 
   const handleQuickAdd = () => {
-    if (!availableVariant) return;
+    if (!availableVariant || !canQuickAdd) return;
     addLine(availableVariant.id, 1);
     openCart();
   };
@@ -113,15 +121,21 @@ export function ProductCard({ product }: { product: Product }) {
           size="sm"
           className="mt-3 h-9 w-full gap-2 rounded-sm text-xs"
           onClick={handleQuickAdd}
-          disabled={!availableVariant}
+          disabled={!canQuickAdd}
           aria-label={
-            availableVariant
-              ? tProduct('addToCart') + ': ' + product.name[locale]
-              : tProduct('outOfStock') + ': ' + product.name[locale]
+            !availableVariant
+              ? tProduct('outOfStock') + ': ' + product.name[locale]
+              : !canQuickAdd
+                ? tProduct('stockLimitReached') + ': ' + product.name[locale]
+                : tProduct('addToCart') + ': ' + product.name[locale]
           }
         >
           <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-          {availableVariant ? tProduct('addToCart') : tProduct('outOfStock')}
+          {!availableVariant
+            ? tProduct('outOfStock')
+            : canQuickAdd
+              ? tProduct('addToCart')
+              : tProduct('stockLimitReached')}
         </Button>
       </div>
     </motion.article>

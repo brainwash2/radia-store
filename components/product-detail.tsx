@@ -69,7 +69,12 @@ export function ProductDetail({
   const colorName = selectedColor?.name.fr;
   const variant = findVariant(product, size, colorName);
   const stock = variant?.stock ?? 0;
-  const maxQuantity = Math.min(Math.max(stock, 0), MAX_LINE_QUANTITY);
+  const existingQuantity = useCartStore(
+    (state) =>
+      state.lines.find((line) => line.variantId === variant?.id)?.quantity ?? 0,
+  );
+  const remainingStock = Math.max(stock - existingQuantity, 0);
+  const maxQuantity = Math.min(remainingStock, MAX_LINE_QUANTITY);
   const safeQuantity = Math.min(
     Math.max(quantity, 1),
     Math.max(maxQuantity, 1),
@@ -106,7 +111,7 @@ export function ProductDetail({
   };
 
   const addToCart = () => {
-    if (!variant || variant.stock <= 0) return;
+    if (!variant || remainingStock <= 0) return;
     addLine(variant.id, safeQuantity);
     openCart();
   };
@@ -290,11 +295,15 @@ export function ProductDetail({
             <div aria-live="polite" className="space-y-2 text-sm text-muted-foreground">
               <p className="flex items-center gap-2">
                 <Truck className="h-4 w-4 text-primary" aria-hidden="true" />
-                {stock > 0 ? t('inStock') : t('outOfStock')}
+                {remainingStock > 0
+                  ? t('inStock')
+                  : stock > 0
+                    ? t('stockLimitReached')
+                    : t('outOfStock')}
               </p>
-              {stock > 0 && stock <= 3 && (
+              {remainingStock > 0 && remainingStock <= 3 && (
                 <p className="font-medium text-primary">
-                  {t('lowStock', { count: stock })}
+                  {t('lowStock', { count: remainingStock })}
                 </p>
               )}
             </div>
@@ -302,7 +311,7 @@ export function ProductDetail({
             <Button
               className="hidden w-full md:flex"
               size="lg"
-              disabled={!stock}
+              disabled={!remainingStock}
               onClick={addToCart}
             >
               <ShoppingBag className="me-2 h-4 w-4" aria-hidden="true" />
@@ -310,7 +319,7 @@ export function ProductDetail({
             </Button>
 
             <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-border bg-background p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:hidden">
-              <Button className="flex-1" disabled={!stock} onClick={addToCart}>
+              <Button className="flex-1" disabled={!remainingStock} onClick={addToCart}>
                 <ShoppingBag className="me-2 h-4 w-4" aria-hidden="true" />
                 {t('addToCart')}
               </Button>
