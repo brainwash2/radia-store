@@ -28,8 +28,8 @@ export function HomeContent({ newArrivals, bestSellers }: Props) {
           <Image src="https://images.pexels.com/photos/30471956/pexels-photo-30471956.jpeg?auto=compress&cs=tinysrgb&h=650&w=940" alt="RadiaStore collection" fill priority sizes="(max-width: 768px) 100vw, 66vw" className="object-cover object-top" />
         </div>
         <div className="relative mx-auto flex min-h-[600px] max-w-7xl items-center px-4 py-20 md:min-h-[680px] md:px-8">
-          <div className="max-w-xl space-y-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Collection 2024 / 25</p>
+          <div className="max-w-[22rem] space-y-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">{t("collectionLabel")}</p>
             <h1 className="font-serif text-5xl leading-[1.05] text-charcoal md:text-7xl">{t('heroTitle')}</h1>
             <p className="max-w-md text-base leading-relaxed text-charcoal/75 md:text-lg">{t('heroSubtitle', { count: 69 })}</p>
             <Link href="/shop" className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-primary px-6 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90">
