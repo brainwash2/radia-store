@@ -1,6 +1,24 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Shop browsing', () => {
+
+  test('homepage hero fits the viewport without horizontal overflow', async ({ page }) => {
+    await page.goto('/fr');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+  });
+
+  test('product-card quick-add is a separate control from product navigation', async ({ page }) => {
+    await page.goto('/fr/shop');
+    const productCard = page.getByTestId('product-card').first();
+    await expect(productCard).toBeVisible();
+    await expect(productCard.getByRole('link').first()).toBeVisible();
+    await expect(productCard.getByRole('button').first()).toBeVisible();
+    expect(await productCard.locator('a button').count()).toBe(0);
+  });
   test('category filter updates URL and results', async ({ page }) => {
     await page.goto('/fr/shop');
     await page.getByLabel('Catégorie').selectOption('women');

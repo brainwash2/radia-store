@@ -14,10 +14,12 @@
     "cart": "Panier",
     "language": "Langue",
     "menu": "Menu",
-    "allProducts": "Tous les produits"
+    "allProducts": "Tous les produits",
+    "account": "Mon compte"
   },
   "Home": {
     "heroTitle": "L'élégance algérienne, livrée chez vous",
+    "collectionLabel": "Nouvelle collection",
     "heroSubtitle": "Une sélection de pièces uniques pour femmes, hommes et enfants. Paiement à la livraison dans les {count} wilayas.",
     "heroCta": "Découvrir la boutique",
     "shopNow": "Acheter maintenant",
@@ -98,7 +100,12 @@
     "addedToCart": "Article ajouté au panier",
     "selectSizeFirst": "Veuillez choisir une taille",
     "selectColorFirst": "Veuillez choisir une couleur",
-    "freeShipping": "Livraison disponible dans toutes les wilayas"
+    "freeShipping": "Livraison disponible dans toutes les wilayas",
+    "imagePreview": "Aperçu de l'image",
+    "closePreview": "Fermer l'aperçu",
+    "decreaseQuantity": "Diminuer la quantité",
+    "increaseQuantity": "Augmenter la quantité",
+    "stockLimitReached": "La quantité maximale est déjà dans votre panier"
   },
   "Cart": {
     "title": "Mon panier",
@@ -117,7 +124,11 @@
     "quantity": "Qté",
     "freeShippingNote": "Frais de livraison calculés à la commande",
     "clearCart": "Vider le panier",
-    "clearCartConfirm": "Êtes-vous sûr de vouloir vider le panier ?"
+    "clearCartConfirm": "Êtes-vous sûr de vouloir vider le panier ?",
+    "itemUnavailable": "Cet article n'est plus disponible dans cette variante ou la quantité dépasse le stock. Modifiez-le ou retirez-le avant de commander.",
+    "decreaseQuantity": "Diminuer la quantité",
+    "increaseQuantity": "Augmenter la quantité",
+    "summary": "Récapitulatif"
   },
   "Checkout": {
     "title": "Commander",

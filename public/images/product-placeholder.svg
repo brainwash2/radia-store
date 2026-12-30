@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 960" role="img" aria-label="Image indisponible">
+  <rect width="720" height="960" fill="#eee6dc"/>
+  <circle cx="360" cy="390" r="146" fill="#e2d6ca"/>
+  <path d="M360 264c-31 0-56 25-56 56 0 21 12 40 30 49l-116 143c-10 12-1 30 14 30h256c15 0 24-18 14-30L386 369c18-9 30-28 30-49 0-31-25-56-56-56Zm0 31a25 25 0 1 1 0 50 25 25 0 0 1 0-50Zm-99 216 99-122 99 122H261Z" fill="#b86a50"/>
+  <path d="M205 640h310" stroke="#d0beb0" stroke-width="3"/>
+  <text x="360" y="700" text-anchor="middle" fill="#6f5a4b" font-family="Georgia,serif" font-size="38" letter-spacing="2">RadiaStore</text>
+  <text x="360" y="748" text-anchor="middle" fill="#8a8178" font-family="Arial,sans-serif" font-size="17" letter-spacing="4">COLLECTION</text>
+</svg>
