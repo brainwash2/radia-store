@@ -54,7 +54,7 @@ export function HomeContent({ newArrivals, bestSellers }: Props) {
         aria-labelledby="home-hero-heading"
         className="relative isolate overflow-hidden bg-[#e8ddd1]"
       >
-        <div className="relative h-[270px] sm:h-[340px] md:absolute md:inset-y-0 md:end-0 md:h-full md:w-[63%]">
+        <div className="relative h-[270px] sm:h-[340px] md:absolute md:inset-y-0 md:end-0 md:h-full md:w-[58%]">
           <Image
             src="https://images.pexels.com/photos/30471956/pexels-photo-30471956.jpeg?auto=compress&cs=tinysrgb&h=1400&w=1800"
             alt="RadiaStore — sélection de mode"
@@ -68,7 +68,7 @@ export function HomeContent({ newArrivals, bestSellers }: Props) {
         </div>
 
         <div className="relative mx-auto flex min-h-[350px] max-w-7xl items-center px-4 pb-14 pt-0 md:min-h-[660px] md:px-8 md:py-20">
-          <div className="relative -mt-8 w-full max-w-[31rem] space-y-6 md:mt-0 md:w-[48%] md:space-y-7">
+          <div className="relative -mt-8 w-full max-w-[31rem] space-y-6 md:mt-0 md:w-[44%] md:space-y-7">
             <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-primary">
               {t('collectionLabel')}
             </p>
